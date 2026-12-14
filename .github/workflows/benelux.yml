@@ -33,7 +33,7 @@ jobs:
             if gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee /tmp/receipt-tests.log; then
               break
             fi
-            if [ "$attempt" -eq 3 ] || ! rg -q 'Received status code 429|Too Many Requests|Read timed out|Connection reset' /tmp/receipt-tests.log; then
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'Received status code 429|Too Many Requests|Read timed out|Connection reset' /tmp/receipt-tests.log; then
               exit 1
             fi
             echo "Tijdelijke downloadfout; nieuwe poging over 15 seconden"
