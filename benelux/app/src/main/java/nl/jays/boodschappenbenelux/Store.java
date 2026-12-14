@@ -78,7 +78,7 @@ final class Store extends SQLiteOpenHelper {
             Map<String,java.math.BigDecimal> quantities=new LinkedHashMap<>();Map<String,Long> amounts=new LinkedHashMap<>();
             for(ReceiptParser.Line l:draft.lines){
                 String barcode=l.barcode.trim();
-                if(l.type.equals(ReceiptParser.PRODUCT)&&barcode.isEmpty())barcode="receipt:"+draft.id+":"+UUID.nameUUIDFromBytes(ReceiptParser.normalized(l.label).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                if(l.type.equals(ReceiptParser.PRODUCT)&&barcode.isEmpty())barcode="receipt-product:"+UUID.nameUUIDFromBytes(ReceiptParser.normalized(l.label).getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 ContentValues v=new ContentValues();v.put("receipt_id",draft.id);v.put("line_id",l.id);v.put("label",l.label.trim());v.put("quantity",l.quantity);v.put("unit_cents",l.unitCents);v.put("line_cents",l.cents);v.put("discount_cents",l.discountCents);v.put("type",l.type);v.put("barcode",barcode);d.insertOrThrow("receipt_items",null,v);
                 if(l.type.equals(ReceiptParser.PRODUCT)){
                     ContentValues product=new ContentValues();product.put("barcode",barcode);product.put("name",l.label.trim());product.put("size","");product.put("image_url","");
