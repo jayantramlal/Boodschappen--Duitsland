@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
   @Override
   protected void onDestroy() {
     generation++;
-    images.shutdownNow();
+    images.shutdown();
     store.close();
     super.onDestroy();
   }
@@ -655,6 +655,7 @@ public class MainActivity extends Activity {
     if (request != 812 || result != RESULT_OK || data == null || data.getData() == null) return;
     Uri uri = data.getData();
     String productKey = pendingProduct, shopName = pendingShop;
+    android.content.SharedPreferences preferences = getPreferences(0);
     pendingProduct = "";
     pendingShop = "";
     images.execute(
@@ -669,30 +670,32 @@ public class MainActivity extends Activity {
             File destination = new File(folder, UUID.randomUUID() + ".jpg");
             if (!source.renameTo(destination)) throw new IOException();
             files.folder(temporary).delete();
+            // Persist outside the Activity: rotating while importing must not lose the photo.
+            if (!shopName.isEmpty()) {
+              if (!preferences
+                  .edit()
+                  .putString("logo:" + shopName, destination.getAbsolutePath())
+                  .commit()) throw new IOException();
+            } else {
+              Store imageStore = new Store(getApplicationContext());
+              try {
+                new CatalogRepository(imageStore).image(productKey, destination.getAbsolutePath());
+              } finally {
+                imageStore.close();
+              }
+            }
             runOnUiThread(
                 () -> {
-                  if (isDestroyed()) return;
-                  try {
-                    if (!shopName.isEmpty())
-                      getPreferences(0)
-                          .edit()
-                          .putString("logo:" + shopName, destination.getAbsolutePath())
-                          .apply();
-                    else {
-                      for (CatalogRepository.Product product : catalog.products("", ""))
-                        if (product.key.equals(productKey)) {
-                          catalog.image(product, destination.getAbsolutePath());
-                          break;
-                        }
-                    }
+                  if (!isDestroyed()) {
                     populate();
                     toast("Afbeelding opgeslagen");
-                  } catch (Exception e) {
-                    toast("Afbeelding koppelen mislukt");
                   }
                 });
           } catch (Exception e) {
-            runOnUiThread(() -> toast("Foto kon niet worden opgeslagen"));
+            runOnUiThread(
+                () -> {
+                  if (!isDestroyed()) toast("Foto kon niet worden opgeslagen");
+                });
           }
         });
   }

@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: '17'}
       - uses: gradle/actions/setup-gradle@v4
-        with: {gradle-version: '8.9'}
+        with: {gradle-version: '8.9', cache-read-only: false}
       - name: Release sleutel herstellen
         shell: bash
         env:
@@ -28,7 +28,17 @@ jobs:
       - name: Test bonparser, concepten en database-upgrade
         run: |
           cd benelux
-          gradle --no-daemon :app:testDebugUnitTest
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if gradle --no-daemon :app:testDebugUnitTest 2>&1 | tee /tmp/receipt-tests.log; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ] || ! rg -q 'Received status code 429|Too Many Requests|Read timed out|Connection reset' /tmp/receipt-tests.log; then
+              exit 1
+            fi
+            echo "Tijdelijke downloadfout; nieuwe poging over 15 seconden"
+            sleep 15
+          done
           python3 scripts/test_summary.py
       - name: Bouw release APK
         run: cd benelux && gradle --no-daemon :app:assembleRelease

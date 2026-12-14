@@ -98,12 +98,16 @@ final class CatalogRepository {
   }
 
   void image(Product product, String path) {
+    image(product.key, path);
+  }
+
+  void image(String productKey, String path) {
     // Update all historical catalog aliases without altering receipt lines or prices.
     android.database.sqlite.SQLiteDatabase d = db.getWritableDatabase();
     d.beginTransaction();
     try (Cursor c = d.rawQuery("SELECT barcode,name FROM products", null)) {
       while (c.moveToNext())
-        if (key(c.getString(1)).equals(product.key)) {
+        if (key(c.getString(1)).equals(productKey)) {
           android.content.ContentValues values = new android.content.ContentValues();
           values.put("image_url", path);
           d.update("products", values, "barcode=?", new String[] {c.getString(0)});
