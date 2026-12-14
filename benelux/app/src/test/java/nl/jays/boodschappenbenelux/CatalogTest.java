@@ -111,6 +111,7 @@ public class CatalogTest {
   }
 
   @Test
+  @Config(sdk = {23, 28})
   public void homeStartsAndContainsSearch() {
     save("REWE", "Melk", 139, "02-12-2026");
     try (org.robolectric.android.controller.ActivityController<MainActivity> controller =

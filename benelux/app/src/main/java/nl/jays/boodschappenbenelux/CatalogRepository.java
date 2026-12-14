@@ -65,7 +65,7 @@ final class CatalogRepository {
       }
     }
     ArrayList<Product> result = new ArrayList<>(map.values());
-    result.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+    Collections.sort(result, (a, b) -> a.name.compareToIgnoreCase(b.name));
     return result;
   }
 

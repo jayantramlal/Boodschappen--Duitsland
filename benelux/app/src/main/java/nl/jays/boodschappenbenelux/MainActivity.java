@@ -327,7 +327,7 @@ public class MainActivity extends Activity {
             query.isEmpty() ? "Je producten beginnen bij een bon" : "Geen producten gevonden",
             query.isEmpty()
                 ? "Scan een bon, controleer de regels en sla op. Je producten verschijnen hier"
-                      + " automatisch."
+                    + " automatisch."
                 : "Probeer een deel van de productnaam of kies een andere winkel.");
         return;
       }
@@ -350,7 +350,7 @@ public class MainActivity extends Activity {
         info.setOrientation(1);
         info.setPadding(dp(14), 0, 0, 0);
         label(info, product.name, 19, c.ink);
-        label(info, String.join(" · ", product.shops), 13, c.muted);
+        label(info, android.text.TextUtils.join(" · ", product.shops), 13, c.muted);
         row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         item.addView(row);
         if (tab.equals("Vergelijken")) offers(item, product, false);
@@ -521,7 +521,7 @@ public class MainActivity extends Activity {
     Set<String> shops = new HashSet<>();
     for (CatalogRepository.Offer offer : product.offers)
       if (history || shops.add(offer.shop)) offers.add(offer);
-    if (!history) offers.sort((a, b) -> Integer.compare(a.cents, b.cents));
+    if (!history) Collections.sort(offers, (a, b) -> Integer.compare(a.cents, b.cents));
     for (CatalogRepository.Offer offer : offers) {
       addButton(
           parent,
