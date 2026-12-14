@@ -37,6 +37,7 @@ public class CatalogPreviewTest {
       View button = root.findViewWithTag("nav:" + name);
       assertNotNull(button);
       button.performClick();
+      org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
       root = controller.get().findViewById(android.R.id.content);
       root.measure(
           View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
@@ -44,6 +45,14 @@ public class CatalogPreviewTest {
       root.layout(0, 0, 360, 720);
       EditText search = root.findViewWithTag("catalogSearch");
       assertNotNull(search);
+      android.graphics.Rect visible = new android.graphics.Rect();
+      assertTrue(name + " search must remain visible", search.getGlobalVisibleRect(visible));
+      assertTrue(name + " search width", visible.width() > 200);
+      assertTrue(name + " search height", visible.height() >= 40);
+      View scan = root.findViewWithTag("scanReceipt");
+      assertNotNull(scan);
+      assertTrue(name + " scan must remain visible", scan.getGlobalVisibleRect(visible));
+      assertTrue(visible.width() > 70 && visible.height() >= 40);
       Bitmap image = Bitmap.createBitmap(360, 720, Bitmap.Config.ARGB_8888);
       root.draw(new Canvas(image));
       File directory = new File("build/receipt-qa");

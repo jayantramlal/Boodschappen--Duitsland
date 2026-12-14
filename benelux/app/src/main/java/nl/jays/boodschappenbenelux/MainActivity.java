@@ -115,6 +115,7 @@ public class MainActivity extends Activity {
 
   private Button button(String value, Runnable action) {
     Button b = new Button(this);
+    if (value.equals("Bon scannen")) b.setTag("scanReceipt");
     b.setText(value);
     b.setAllCaps(false);
     b.setTextSize(14);
