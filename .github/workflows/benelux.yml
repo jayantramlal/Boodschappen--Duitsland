@@ -2,7 +2,7 @@ name: Bouw Boodschappen BeNeLux-Duitsland
 on:
   workflow_dispatch:
   push:
-    branches: [codex/boodschappen-benelux]
+    branches: [codex/boodschappen-benelux, editie-2]
     paths: ['benelux/**', '.github/workflows/benelux.yml']
 jobs:
   build:
@@ -35,7 +35,7 @@ jobs:
       - name: APK bewaren
         uses: actions/upload-artifact@v4
         with:
-          name: Boodschappen-BeNeLux-Duitsland-1.0.8
+          name: Boodschappen-BeNeLux-Duitsland-2.0.0
           path: |
             benelux/app/build/outputs/apk/release/app-release.apk
             benelux/app/build/test-results/testDebugUnitTest/*.xml

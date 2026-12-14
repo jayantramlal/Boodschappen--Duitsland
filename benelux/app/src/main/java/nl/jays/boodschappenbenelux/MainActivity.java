@@ -5,288 +5,113 @@ import android.os.*;
 import android.content.*;
 import android.database.Cursor;
 import android.graphics.*;
-import android.graphics.drawable.*;
+import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.text.*;
 import android.view.*;
 import android.widget.*;
-import com.google.mlkit.vision.codescanner.*;
-import com.google.mlkit.vision.common.InputImage;
-import com.google.mlkit.vision.text.*;
-import com.google.mlkit.vision.text.latin.TextRecognizerOptions;
-import java.text.*;
-import java.util.*;
-import java.net.*;
+import androidx.core.content.FileProvider;
 import java.io.*;
-import org.json.*;
+import java.text.SimpleDateFormat;
+import java.util.*;
+import java.util.concurrent.*;
 
+/** Edition 2: receipt-based catalog, simple search and a separate receipt gallery. */
 public class MainActivity extends Activity {
-    private final String[] shops={"Albert Heijn","Jumbo","Dirk","Lidl Nederland","PLUS","Kruidvat","REWE","EDEKA Schroff","Lidl Duitsland","ALDI SÜD","Kaufland","dm"};
-    private Store db;
-    private LinearLayout root,body;
-    private int canvas,card,ink,muted,accent,soft,border,buttonColor,trackColor,white=Color.WHITE;
-    private boolean dark;
-    private final ArrayDeque<Runnable> history=new ArrayDeque<>();
-    private Runnable currentScreen;
-    private String currentKey="";
-    private boolean restoring;
-    private long lastBack;
-    private String currentBarcode;
-    @Override public void onCreate(Bundle b){
-        dark=getSharedPreferences("appearance",MODE_PRIVATE).getBoolean("dark",false);
-        setTheme(dark ? R.style.BeneluxDarkTheme : R.style.BeneluxTheme);
-        super.onCreate(b);db=new Store(this);
-        palette();home();
+    private final AppPalette c=AppPalette.DARK;
+    private Store store;private CatalogRepository catalog;private LinearLayout root,body,controls;
+    private String tab="Producten",query="",shop="",pendingProduct="",pendingShop="";
+    private Long date;private boolean previews=true;private EditText search;
+    private final ExecutorService images=Executors.newSingleThreadExecutor();private int generation;
+    private final Map<String,Bitmap> cache=new LinkedHashMap<String,Bitmap>(16,.75f,true){protected boolean removeEldestEntry(Map.Entry<String,Bitmap> e){return size()>32;}};
+    @Override public void onCreate(Bundle state){
+        getSharedPreferences("appearance",0).edit().putBoolean("dark",true).apply();setTheme(R.style.BeneluxDarkTheme);super.onCreate(state);
+        store=new Store(this);catalog=new CatalogRepository(store);
+        getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LAYOUT_STABLE|View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN|View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);getWindow().setStatusBarColor(c.canvas);getWindow().setNavigationBarColor(c.card);
+        if(state!=null){tab=state.getString("tab","Producten");query=state.getString("query","");shop=state.getString("shop","");pendingProduct=state.getString("pendingProduct","");pendingShop=state.getString("pendingShop","");if(state.containsKey("date"))date=state.getLong("date");}
+        previews=getPreferences(0).getBoolean("previews",true);render();
     }
-    private void palette(){
-        AppPalette colors=AppPalette.forDarkMode(dark);
-        canvas=colors.canvas; card=colors.card; ink=colors.ink; muted=colors.muted;
-        accent=colors.accent; soft=colors.soft; border=colors.border;
-        buttonColor=colors.button; trackColor=colors.track;
-        getWindow().setStatusBarColor(Color.BLACK);
-        getWindow().setNavigationBarColor(Color.BLACK);
-        getWindow().getDecorView().setSystemUiVisibility(0);
-        if(android.os.Build.VERSION.SDK_INT>=29)getWindow().setNavigationBarContrastEnforced(false);
+    @Override protected void onResume(){super.onResume();if(body!=null)populate();}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("tab",tab);b.putString("query",query);b.putString("shop",shop);b.putString("pendingProduct",pendingProduct);b.putString("pendingShop",pendingShop);if(date!=null)b.putLong("date",date);}
+    @Override protected void onDestroy(){generation++;images.shutdownNow();store.close();super.onDestroy();}
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private GradientDrawable shape(int color){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(18));d.setStroke(dp(1),c.border);return d;}
+    private TextView text(String value,int size,int color){TextView t=new TextView(this);t.setText(value);t.setTextColor(color);t.setTextSize(size);return t;}
+    private void label(LinearLayout parent,String value,int size,int color){TextView t=text(value,size,color);t.setPadding(0,dp(5),0,dp(5));parent.addView(t);}
+    private Button button(String value,Runnable action){Button b=new Button(this);b.setText(value);b.setAllCaps(false);b.setTextSize(14);b.setTextColor(c.accent);b.setMinHeight(dp(48));b.setBackgroundTintList(null);b.setBackground(shape(c.soft));b.setOnClickListener(v->action.run());return b;}
+    private void addButton(LinearLayout parent,String value,Runnable action){Button b=button(value,action);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=dp(8);parent.addView(b,lp);}
+    private LinearLayout card(LinearLayout parent){LinearLayout item=new LinearLayout(this);item.setOrientation(1);item.setPadding(dp(16),dp(12),dp(16),dp(12));item.setBackground(shape(c.card));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(12);parent.addView(item,lp);return item;}
+    private void navigate(String next){tab=next;query="";shop="";date=null;render();}
+    private void render(){
+        root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(c.canvas);setContentView(root);
+        root.setOnApplyWindowInsetsListener((v,insets)->{v.setPadding(insets.getSystemWindowInsetLeft(),insets.getSystemWindowInsetTop(),insets.getSystemWindowInsetRight(),insets.getSystemWindowInsetBottom());return insets.consumeSystemWindowInsets();});
+        LinearLayout header=new LinearLayout(this);header.setPadding(dp(16),dp(12),dp(16),dp(8));header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title=text(tab,28,c.ink);title.setTypeface(null,1);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(button("Bon scannen",()->startActivity(new Intent(this,ReceiptActivity.class).putExtra("capture",true))));root.addView(header);
+        LinearLayout searchRow=new LinearLayout(this);searchRow.setPadding(dp(16),dp(4),dp(16),dp(10));
+        search=new EditText(this);search.setSingleLine(true);search.setTextSize(16);search.setTextColor(c.ink);search.setHintTextColor(c.muted);search.setBackground(shape(c.card));search.setPadding(dp(14),dp(12),dp(14),dp(12));search.setHint(tab.equals("Bonnen")?"Zoek winkel of datum":tab.equals("Winkels")?"Zoek een winkel":"Zoek een product van je bon");search.setContentDescription(search.getHint());search.setText(query);searchRow.addView(search,new LinearLayout.LayoutParams(-1,-2));root.addView(searchRow);
+        controls=new LinearLayout(this);controls.setOrientation(1);controls.setPadding(dp(16),0,dp(16),dp(8));root.addView(controls);filters();
+        ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(16),dp(8),dp(16),dp(8));scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout nav=new LinearLayout(this);nav.setBackgroundColor(c.card);for(String name:new String[]{"Producten","Winkels","Vergelijken","Bonnen"}){Button b=button(name,()->navigate(name));b.setTextSize(11);b.setPadding(0,0,0,0);b.setTextColor(tab.equals(name)?c.ink:c.muted);b.setBackground(shape(tab.equals(name)?c.soft:c.card));nav.addView(b,new LinearLayout.LayoutParams(0,dp(58),1));}root.addView(nav);
+        search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int a,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){query=s.toString();populate();}public void afterTextChanged(Editable e){}});populate();
     }
-    private void screen(String key,String title,Runnable redraw){
-        if(key.equals("home"))history.clear();
-        else if(!restoring&&currentScreen!=null&&!key.equals(currentKey))history.push(currentScreen);
-        currentKey=key;currentScreen=redraw;layout(title);
+    private void filters(){
+        controls.removeAllViews();
+        if(!shop.isEmpty())addButton(controls,shop+"  ×  Alle winkels",()->{shop="";filters();populate();});
+        if(tab.equals("Bonnen")){
+            LinearLayout row=new LinearLayout(this);row.addView(button(date==null?"Kies datum":format(date)+" ×",()->{if(date!=null){date=null;filters();populate();return;}Calendar now=Calendar.getInstance();new DatePickerDialog(this,(view,y,m,d)->{Calendar day=Calendar.getInstance();day.set(y,m,d,0,0,0);day.set(Calendar.MILLISECOND,0);date=day.getTimeInMillis();filters();populate();},now.get(Calendar.YEAR),now.get(Calendar.MONTH),now.get(Calendar.DAY_OF_MONTH)).show();}),new LinearLayout.LayoutParams(0,-2,1));
+            row.addView(button("Winkel",this::chooseShop),new LinearLayout.LayoutParams(0,-2,1));controls.addView(row);
+            Switch mode=new Switch(this);mode.setText("Bonafbeeldingen direct tonen");mode.setTextColor(c.muted);mode.setChecked(previews);mode.setPadding(0,dp(12),0,0);mode.setOnCheckedChangeListener((b,on)->{previews=on;getPreferences(0).edit().putBoolean("previews",on).apply();populate();});controls.addView(mode);
+        }else if(tab.equals("Producten")||tab.equals("Vergelijken"))addButton(controls,"Filter op winkel",this::chooseShop);
     }
-    private int dp(int n){return (int)(n*getResources().getDisplayMetrics().density);}
-    private TextView text(String s,int size,int color){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setPadding(dp(16),dp(12),dp(16),dp(12));return t;}
-    private GradientDrawable shape(int fill,int radius){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));if(fill==card)d.setStroke(dp(1),border);return d;}
-    private void layout(String title){
-        root=new LinearLayout(this);root.setOrientation(1);root.setBackgroundColor(canvas);setContentView(root);
-        LinearLayout header=new LinearLayout(this);header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(12),dp(8),dp(12),dp(6));
-        if(!"home".equals(currentKey)){
-            TextView back=text("‹",32,ink);back.setGravity(Gravity.CENTER);back.setPadding(0,0,0,0);
-            back.setContentDescription("Terug");header.addView(back,new LinearLayout.LayoutParams(dp(44),dp(48)));
-            back.setOnClickListener(v->onBackPressed());
-        }
-        TextView heading=text(title,20,ink);heading.setTypeface(null,1);heading.setSingleLine(true);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        heading.setPadding(dp(8),dp(8),dp(8),dp(8));
-        header.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
-        if(!"settings".equals(currentKey)){
-            TextView settings=text("⚙",23,ink);settings.setGravity(Gravity.CENTER);settings.setPadding(0,0,0,0);
-            settings.setContentDescription("Instellingen");header.addView(settings,new LinearLayout.LayoutParams(dp(48),dp(48)));
-            settings.setOnClickListener(v->settings());
-        }
-        root.addView(header);
-        ScrollView sc=new ScrollView(this);sc.setFillViewport(true);body=new LinearLayout(this);body.setOrientation(1);body.setPadding(dp(20),dp(12),dp(20),dp(24));sc.addView(body);
-        root.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout nav=new LinearLayout(this);nav.setBackgroundColor(card);
-        String[] labels={"Home","Lijst","Winkels","Bonnen"},symbols={"⌂","☷","▥","▤"};
-        for(int i=0;i<labels.length;i++){final String label=labels[i];
-            LinearLayout item=new LinearLayout(this);item.setOrientation(1);item.setGravity(Gravity.CENTER);
-            int tint=currentKey.equals(label.toLowerCase(Locale.ROOT))||("lijst".equals(currentKey)&&label.equals("Lijst"))?accent:muted;
-            TextView icon=text(symbols[i],23,tint);icon.setGravity(Gravity.CENTER);icon.setPadding(0,0,0,0);
-            TextView caption=text(label,12,tint);caption.setGravity(Gravity.CENTER);caption.setPadding(0,0,0,0);
-            item.addView(icon);item.addView(caption);nav.addView(item,new LinearLayout.LayoutParams(0,dp(64),1));
-            item.setOnClickListener(v->{
-                switch(label){case "Home":home();break;case "Lijst":list();break;case "Bonnen":receipt();break;default:compare();}
-            });
-        }root.addView(nav);
-    }
-    private void section(String label){TextView t=text(label,19,ink);t.setTypeface(null,1);t.setPadding(dp(2),dp(20),dp(2),dp(12));body.addView(t);}
-    private void cardRow(String icon,String title,String detail,Runnable action){
-        LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(12),dp(10),dp(10),dp(10));row.setBackground(shape(card,18));
-        TextView glyph=text(icon,24,accent);glyph.setGravity(Gravity.CENTER);glyph.setPadding(0,0,0,0);glyph.setBackground(shape(soft,14));row.addView(glyph,new LinearLayout.LayoutParams(dp(48),dp(48)));
-        LinearLayout copy=new LinearLayout(this);copy.setOrientation(1);copy.setPadding(dp(14),0,dp(4),0);
-        TextView main=text(title,17,ink);main.setTypeface(null,1);main.setPadding(0,0,0,0);copy.addView(main);
-        if(detail!=null&&!detail.isEmpty()){TextView sub=text(detail,13,muted);sub.setPadding(0,dp(3),0,0);copy.addView(sub);}
-        row.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
-        if(action!=null){TextView arrow=text("›",26,muted);arrow.setPadding(dp(6),0,dp(4),0);row.addView(arrow);row.setOnClickListener(v->action.run());}
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);body.addView(row,p);
-    }
-    private void line(String s,Runnable action){TextView t=text(s,16,ink);t.setBackground(shape(card,16));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(10);body.addView(t,p);if(action!=null)t.setOnClickListener(v->action.run());}
-    private void button(String s,Runnable r){TextView t=text(s,16,white);t.setTypeface(null,1);t.setGravity(Gravity.CENTER);t.setBackground(shape(buttonColor,16));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(54));p.bottomMargin=dp(12);body.addView(t,p);t.setOnClickListener(v->r.run());}
-    private void secondary(String s,Runnable r){TextView t=text(s,15,accent);t.setGravity(Gravity.CENTER);t.setBackground(shape(soft,15));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(48));p.bottomMargin=dp(10);body.addView(t,p);t.setOnClickListener(v->r.run());}
-    private void note(String s){body.addView(text(s,14,muted));}
-    private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    private EditText input(String hint,String value){EditText e=new EditText(this);e.setSingleLine(true);e.setHint(hint);e.setText(value);e.setTextColor(ink);e.setHintTextColor(muted);e.setBackground(shape(card,14));e.setPadding(dp(16),dp(14),dp(16),dp(14));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(54));p.bottomMargin=dp(10);body.addView(e,p);return e;}
-    private void home(){
-        screen("home","Boodschappen",this::home);
-        TextView hello=text("Wat heb je nodig?",29,ink);hello.setTypeface(null,1);hello.setPadding(dp(2),dp(12),dp(2),dp(6));body.addView(hello);
-        TextView intro=text("Houd je lijst en prijzen bij op één plek.",15,muted);intro.setPadding(dp(2),0,dp(2),dp(24));body.addView(intro);
-        button("▣   Scan een product",this::scan);
-        secondary("Barcode invoeren",this::manualBarcode);
-        int count=0;try(Cursor c=db.list()){count=c.getCount();}
-        final int items=count;
-        section("Verder gaan");
-        cardRow("☷","Mijn lijst",items==1?"1 product":items+" producten",this::list);
-        cardRow("▥","Winkels","Vergelijk je lijst",this::compare);
-        cardRow("▤","Bonnen","Voeg een betaalde prijs toe",this::receipt);
-    }
-    private void scan(){GmsBarcodeScanner scanner=GmsBarcodeScanning.getClient(this,new GmsBarcodeScannerOptions.Builder().enableAutoZoom().build());scanner.startScan()
-        .addOnSuccessListener(result->{String code=result.getRawValue();if(code!=null&&!code.trim().isEmpty())lookupProduct(code.trim());else toast("Geen barcode gevonden");})
-        .addOnFailureListener(e->{toast("Scanner niet beschikbaar. Voer de barcode handmatig in.");manualBarcode();});}
-    private void manualBarcode(){screen("barcode","Barcode invoeren",this::manualBarcode);note("Typ de barcode of gebruik de camera.");EditText e=input("EAN / barcode","");button("Product openen",()->{if(e.getText().toString().trim().isEmpty())toast("Vul een barcode in");else lookupProduct(e.getText().toString().trim());});secondary("Camera openen",this::scan);}
-    private void lookupProduct(String code){
-        if(db.productName(code)!=null){product(code);return;}
-        screen("lookup:"+code,"Product zoeken",()->lookupProduct(code));note("Zoeken naar barcode "+code+" in openbare productgegevens…");
-        new Thread(()->{
-            String[] domains={"world.openfoodfacts.org","world.openbeautyfacts.org","world.openpetfoodfacts.org","world.openproductsfacts.org"};
-            String title=null,size="",imageUrl="";boolean error=false;
-            for(String domain:domains){
-                HttpURLConnection connection=null;
-                try{
-                    URL url=new URL("https://"+domain+"/api/v2/product/"+java.net.URLEncoder.encode(code,"UTF-8")+".json?fields=product_name,product_name_nl,quantity,image_front_url");
-                    connection=(HttpURLConnection)url.openConnection();
-                    connection.setConnectTimeout(4500);connection.setReadTimeout(4500);
-                    connection.setRequestProperty("User-Agent","BoodschappenBeNeLuxDuitsland/1.0.0 (https://github.com/jayantramlal/Boodschappen--Duitsland)");
-                    if(connection.getResponseCode()!=200){error=true;continue;}
-                    try(InputStream stream=connection.getInputStream();ByteArrayOutputStream bytes=new ByteArrayOutputStream()){
-                        byte[] buffer=new byte[4096];int count;while((count=stream.read(buffer))!=-1&&bytes.size()<100000){bytes.write(buffer,0,count);}
-                        JSONObject obj=new JSONObject(bytes.toString("UTF-8"));
-                        if(obj.optInt("status",0)==1){
-                            JSONObject item=obj.optJSONObject("product");
-                            if(item!=null){title=item.optString("product_name_nl","").trim();if(title.isEmpty())title=item.optString("product_name","").trim();size=item.optString("quantity","").trim();imageUrl=item.optString("image_front_url","").trim();}
-                            if(title!=null&&!title.isEmpty())break;
-                        }
-                    }
-                }catch(Exception e){error=true;}finally{if(connection!=null)connection.disconnect();}
+    private void chooseShop(){ArrayList<String> names=new ArrayList<>(catalog.shops(""));names.add(0,"Alle winkels");new AlertDialog.Builder(this).setTitle("Winkel kiezen").setItems(names.toArray(new String[0]),(d,n)->{shop=n==0?"":names.get(n);filters();populate();}).setNegativeButton("Annuleren",null).show();}
+    private void populate(){
+        if(isFinishing())return;generation++;body.removeAllViews();
+        try{
+            if(tab.equals("Bonnen")){showReceipts();return;}
+            if(tab.equals("Winkels")){showShops();return;}
+            List<CatalogRepository.Product> products=catalog.products(query,shop);
+            if(products.isEmpty()){empty(query.isEmpty()?"Je producten beginnen bij een bon":"Geen producten gevonden",query.isEmpty()?"Scan een bon, controleer de regels en sla op. Je producten verschijnen hier automatisch.":"Probeer een deel van de productnaam of kies een andere winkel.");return;}
+            label(body,products.size()+" producten uit je opgeslagen bonnen",13,c.muted);
+            if(tab.equals("Vergelijken"))label(body,"Historische bonprijzen per stuk of ingevoerd aantal. Controleer zelf inhoud en variant; namen bewijzen niet dat producten gelijk zijn.",14,c.muted);
+            for(CatalogRepository.Product product:products){LinearLayout item=card(body);LinearLayout row=new LinearLayout(this);row.setGravity(Gravity.CENTER_VERTICAL);row.addView(picture(product.image,"Productfoto toevoegen",88,()->photoProduct(product.key)),new LinearLayout.LayoutParams(dp(88),dp(88)));LinearLayout info=new LinearLayout(this);info.setOrientation(1);info.setPadding(dp(14),0,0,0);label(info,product.name,19,c.ink);label(info,String.join(" · ",product.shops),13,c.muted);row.addView(info,new LinearLayout.LayoutParams(0,-2,1));item.addView(row);
+                if(tab.equals("Vergelijken"))offers(item,product,false);else{if(!product.offers.isEmpty()){CatalogRepository.Offer offer=product.offers.get(0);label(item,money(offer.cents)+" · "+offer.shop+" · "+format(offer.bought),15,c.accent);}addButton(item,"Bekijk product en prijzen",()->productDetail(product));}
             }
-            final String foundName=title,foundSize=size,foundImage=imageUrl;final boolean networkError=error;
-            runOnUiThread(()->{if(isFinishing()||isDestroyed()||!currentKey.equals("lookup:"+code))return;
-                if(!history.isEmpty()){currentScreen=history.pop();currentKey="lookupComplete";}
-                if(foundName!=null&&!foundName.isEmpty()){db.product(code,foundName,foundSize,foundImage);product(code);}
-                else{if(networkError)toast("Product niet gevonden of verbinding ontbreekt. Voer het zelf in.");product(code);}
-            });
-        }).start();
+        }catch(Exception e){empty("Overzicht kon niet laden","Je opgeslagen gegevens blijven bewaard. Probeer het scherm opnieuw te openen.");}
     }
-    private void product(String code){currentBarcode=code;String name=db.productName(code);if(name==null){screen("new:"+code,"Nieuw product",()->product(code));note("Barcode "+code+" is nog onbekend. Vul de gegevens zelf in.");EditText n=input("Productnaam","");EditText size=input("Inhoud, bijvoorbeeld 500 ml","");button("Product bewaren",()->{String title=n.getText().toString().trim();if(title.isEmpty()){toast("Naam is verplicht");return;}db.product(code,title,size.getText().toString().trim());if(!history.isEmpty()){currentScreen=history.pop();currentKey="newComplete";}product(code);});return;}
-        screen("product:"+code,"Product",()->product(code));
-        String imageUrl=db.productImage(code);
-        if(imageUrl!=null&&!imageUrl.isEmpty())productPicture(imageUrl);
-        else {TextView placeholder=text("▣",46,accent);placeholder.setGravity(Gravity.CENTER);placeholder.setBackground(shape(soft,20));LinearLayout.LayoutParams ip=new LinearLayout.LayoutParams(-1,dp(154));ip.bottomMargin=dp(12);body.addView(placeholder,ip);}
-        TextView productTitle=text(name,25,ink);productTitle.setTypeface(null,1);body.addView(productTitle);
-        TextView codeLabel=text("Barcode  "+code,13,muted);codeLabel.setPadding(dp(16),0,dp(16),dp(12));body.addView(codeLabel);
-        button("+  Voeg toe aan lijst",()->{db.addShopping(code);toast("Toegevoegd aan lijst");});
-        secondary("Prijs vastleggen",()->priceForm(code,null,null));
-        section("Prijzen");
-        Map<String,PriceRow> best=new HashMap<>();long now=System.currentTimeMillis();
-        try(Cursor c=db.prices(code)){while(c.moveToNext()){
-            String shop=c.getString(0);int cents=c.getInt(1);String source=c.getString(2);long observed=c.getLong(3);
-            Long until=c.isNull(4)?null:c.getLong(4);Integer original=c.isNull(5)?null:c.getInt(5);
-            boolean active=source.equals("ACTIE")&&until!=null&&until>=now;
-            boolean recent=source.equals("HANDMATIG")&&observed>=now-86400000L;
-            int rank=active?0:recent?1:source.equals("BON")?2:3;
-            PriceRow row=new PriceRow(shop,cents,source,observed,original,active,rank);
-            PriceRow previous=best.get(shop);
-            if(previous==null||rank<previous.rank||(rank==previous.rank&&observed>previous.observed))best.put(shop,row);
-        }}
-        List<PriceRow> rows=new ArrayList<>();
-        for(String shop:shops)rows.add(best.containsKey(shop)?best.get(shop):new PriceRow(shop,0,"",0,null,false,4));
-        rows.sort((a,b)->{int c=Integer.compare(a.rank>=2?1:0,b.rank>=2?1:0);if(c!=0)return c;c=Integer.compare(a.cents,b.cents);return c!=0?c:a.shop.compareTo(b.shop);});
-        int known=0;for(PriceRow row:rows)if(row.rank<4){priceRow(row);known++;}
-        if(known==0)note("Nog geen prijzen voor dit product.");
-        final int missing=rows.size()-known;
-        if(missing>0){final boolean[] shown={false};secondary("Toon "+missing+" winkels zonder prijs",()->{
-            if(shown[0])return;shown[0]=true;
-            for(PriceRow row:rows)if(row.rank>=4)priceRow(row);
-        });}
+    private void empty(String title,String note){LinearLayout item=card(body);label(item,title,22,c.ink);label(item,note,16,c.muted);}
+    private void showShops(){Set<String> names=catalog.shops(query);if(names.isEmpty()){empty("Nog geen winkel gevonden","Hier verschijnen alleen winkels waarvan je een bon hebt opgeslagen.");return;}for(String name:names){LinearLayout item=card(body);String logo=getPreferences(0).getString("logo:"+name,"");item.addView(shopLogo(name,logo),new LinearLayout.LayoutParams(dp(80),dp(80)));label(item,name,23,c.ink);int count=0;for(CatalogRepository.Receipt receipt:catalog.receipts("",null))if(receipt.shop.equals(name))count++;label(item,count+" opgeslagen bonnen",14,c.muted);addButton(item,"Producten bekijken",()->{tab="Producten";query="";shop=name;render();});addButton(item,"Bonnen bekijken",()->{tab="Bonnen";query="";shop=name;render();});}}
+    private View shopLogo(String name,String path){
+        Runnable choose=()->{pendingShop=name;pendingProduct="";pick();};
+        if(!path.isEmpty())return picture(path,"Winkellogo wijzigen: "+name,80,choose);
+        String lower=name.toLowerCase(Locale.ROOT);String resource="";
+        if(lower.contains("lidl"))resource="lidl";else if(lower.contains("rewe"))resource="rewe";else if(lower.contains("kaufland"))resource="kaufland";else if(lower.contains("edeka"))resource="edeka";else if(lower.contains("albert heijn")||lower.equals("ah"))resource="albertheijn";
+        int id=getResources().getIdentifier("logo_"+resource,"drawable",getPackageName());
+        if(id==0)return picture("","Winkellogo toevoegen",80,choose);
+        ImageView logo=new ImageView(this);logo.setImageResource(id);logo.setPadding(dp(8),dp(8),dp(8),dp(8));logo.setScaleType(ImageView.ScaleType.FIT_CENTER);logo.setContentDescription(name+" logo wijzigen");logo.setOnClickListener(v->choose.run());return logo;
     }
-    private static class PriceRow {
-        final String shop,source;final int cents,rank;final long observed;final Integer original;final boolean active;
-        PriceRow(String shop,int cents,String source,long observed,Integer original,boolean active,int rank){
-            this.shop=shop;this.cents=cents;this.source=source;this.observed=observed;this.original=original;this.active=active;this.rank=rank;
-        }
+    private void showReceipts(){List<CatalogRepository.Receipt> receipts=catalog.receipts(query,date);int count=0;for(CatalogRepository.Receipt receipt:receipts){if(!shop.isEmpty()&&!shop.equals(receipt.shop))continue;count++;LinearLayout item=card(body);if(previews){try{ReceiptDraft draft=new ReceiptFiles(this).purchase(receipt.id);if(!draft.pages.isEmpty())item.addView(picture(new ReceiptFiles(this).page(draft,draft.pages.get(0)).getAbsolutePath(),"Bonafbeelding openen",180,()->openImage(receipt.id,0)),new LinearLayout.LayoutParams(-1,dp(180)));else label(item,"Bon zonder afbeelding",14,c.muted);}catch(Exception e){label(item,"Afbeelding niet beschikbaar · bonregels blijven leesbaar",14,c.muted);}}
+        label(item,receipt.shop,22,c.ink);label(item,format(receipt.bought)+" · "+money(receipt.total),16,c.muted);addButton(item,"Bon openen",()->startActivity(new Intent(this,ReceiptActivity.class).putExtra("purchaseId",receipt.id)));addButton(item,"Originele afbeelding",()->openImage(receipt.id,0));}if(count==0)empty("Geen bonnen gevonden","Scan je eerste bon of pas de winkel en datum aan.");}
+    private void productDetail(CatalogRepository.Product product){
+        LinearLayout content=new LinearLayout(this);content.setOrientation(1);content.setPadding(dp(18),dp(8),dp(18),dp(18));content.setBackgroundColor(c.canvas);content.addView(picture(product.image,"Productfoto toevoegen",160,()->photoProduct(product.key)),new LinearLayout.LayoutParams(-1,dp(160)));addButton(content,"Productfoto kiezen",()->photoProduct(product.key));label(content,"Prijzen uit je bonnen",20,c.ink);label(content,"Controleer inhoud en variant. Bonprijzen zijn historische prijzen.",14,c.muted);offers(content,product,true);
+        ScrollView sc=new ScrollView(this);sc.addView(content);new AlertDialog.Builder(this).setTitle(product.name).setView(sc).setPositiveButton("Sluiten",null).show();
     }
-    private void productPicture(String address){
-        android.widget.ImageView picture=new android.widget.ImageView(this);
-        picture.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        picture.setPadding(dp(12),dp(12),dp(12),dp(12));
-        picture.setBackground(shape(card,18));
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(185));p.bottomMargin=dp(10);body.addView(picture,p);
-        new Thread(()->{
-            HttpURLConnection connection=null;
-            try{
-                URL url=new URL(address);
-                String host=url.getHost().toLowerCase(Locale.ROOT);
-                if(!url.getProtocol().equals("https")||!(host.equals("openfoodfacts.org")||host.endsWith(".openfoodfacts.org")||host.endsWith(".openbeautyfacts.org")||host.endsWith(".openpetfoodfacts.org")||host.endsWith(".openproductsfacts.org")))return;
-                connection=(HttpURLConnection)url.openConnection();connection.setConnectTimeout(5000);connection.setReadTimeout(5000);
-                if(connection.getContentLengthLong()>3000000)return;
-                try(InputStream stream=connection.getInputStream()){
-                    Bitmap bitmap=BitmapFactory.decodeStream(stream);
-                    if(bitmap!=null)runOnUiThread(()->picture.setImageBitmap(bitmap));
-                }
-            }catch(Exception ignored){}finally{if(connection!=null)connection.disconnect();}
-        }).start();
+    private void offers(LinearLayout parent,CatalogRepository.Product product,boolean history){
+        List<CatalogRepository.Offer> offers=new ArrayList<>();Set<String> shops=new HashSet<>();for(CatalogRepository.Offer offer:product.offers)if(history||shops.add(offer.shop))offers.add(offer);
+        if(!history)offers.sort((a,b)->Integer.compare(a.cents,b.cents));
+        for(CatalogRepository.Offer offer:offers){addButton(parent,offer.shop+"  ·  "+money(offer.cents)+"  ·  "+format(offer.bought)+"  ›",()->startActivity(new Intent(this,ReceiptActivity.class).putExtra("purchaseId",offer.receipt)));}
+        if(offers.isEmpty())label(parent,"Geen bruikbare prijs op deze bon",14,c.muted);
     }
-    private void priceRow(PriceRow row){
-        String label;
-        if(row.rank>=4)label=row.shop+" — prijs onbekend";
-        else if(row.active)label=row.shop+"  "+(row.original!=null?euro(row.original)+"  ":"")+euro(row.cents)+"  ACTIE";
-        else label=row.shop+"  "+euro(row.cents)+"  "+(row.source.equals("BON")?"bon van ":"waargenomen ")+date(row.observed)+(row.rank==2?" (historisch)":"");
-        TextView t=text(label,16,ink);t.setBackground(shape(card,15));
-        if(row.active&&row.original!=null){
-            android.text.SpannableString span=new android.text.SpannableString(label);
-            int from=label.indexOf(euro(row.original));
-            span.setSpan(new android.text.style.StrikethroughSpan(),from,from+euro(row.original).length(),0);
-            t.setText(span);
-        }
-        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.bottomMargin=dp(9);body.addView(t,p);
+    private void openImage(String id,int index){try{ReceiptFiles files=new ReceiptFiles(this);ReceiptDraft receipt=files.purchase(id);if(receipt.pages.isEmpty()){toast("Deze bon heeft geen opgeslagen afbeelding");return;}File file=files.page(receipt,receipt.pages.get(index));if(!file.isFile())throw new IOException();LinearLayout view=new LinearLayout(this);view.setOrientation(1);view.setPadding(dp(8),dp(8),dp(8),dp(8));view.addView(picture(file.getAbsolutePath(),"Originele bon",520,null),new LinearLayout.LayoutParams(-1,dp(520)));ScrollView scroll=new ScrollView(this);scroll.addView(view);AlertDialog.Builder dialog=new AlertDialog.Builder(this).setTitle(receipt.shop+" · "+(index+1)+" / "+receipt.pages.size()).setView(scroll).setNegativeButton("Sluiten",null).setNeutralButton("Open in andere app",(d,w)->{try{Uri uri=FileProvider.getUriForFile(this,getPackageName()+".receiptfiles",file);startActivity(new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));}catch(ActivityNotFoundException e){toast("Geen app beschikbaar om afbeeldingen te openen");}});if(index+1<receipt.pages.size())dialog.setPositiveButton("Volgende",(d,w)->openImage(id,index+1));else if(index>0)dialog.setPositiveButton("Eerste pagina",(d,w)->openImage(id,0));dialog.show();}catch(Exception e){toast("Bonafbeelding kon niet worden geopend");}}
+    private View picture(String path,String description,int size,Runnable click){
+        FrameLayout frame=new FrameLayout(this);frame.setBackground(shape(c.soft));TextView placeholder=text(description,13,c.muted);placeholder.setGravity(Gravity.CENTER);placeholder.setPadding(dp(10),dp(8),dp(10),dp(8));frame.addView(placeholder,new FrameLayout.LayoutParams(-1,-1));frame.setContentDescription(description);if(click!=null)frame.setOnClickListener(v->click.run());
+        if(path!=null&&!path.isEmpty()&&!path.startsWith("http")){ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.FIT_CENTER);frame.addView(image,new FrameLayout.LayoutParams(-1,-1));final int version=generation;Bitmap cached=cache.get(path);if(cached!=null){image.setImageBitmap(cached);placeholder.setVisibility(View.GONE);}else if(!images.isShutdown())images.execute(()->{try{BitmapFactory.Options o=new BitmapFactory.Options();o.inJustDecodeBounds=true;BitmapFactory.decodeFile(path,o);int sample=1;while(Math.max(o.outWidth,o.outHeight)/sample>Math.max(500,dp(size)*2))sample*=2;o.inJustDecodeBounds=false;o.inSampleSize=sample;Bitmap bitmap=BitmapFactory.decodeFile(path,o);runOnUiThread(()->{if(bitmap!=null&&!isDestroyed()){cache.put(path,bitmap);if(version==generation){image.setImageBitmap(bitmap);placeholder.setVisibility(View.GONE);}}});}catch(Exception ignored){}});}
+        return frame;
     }
-    private String euro(int cents){return String.format(Locale.GERMANY,"€ %.2f",cents/100.0);}
-    private String date(long ms){return new SimpleDateFormat("dd-MM-yyyy",Locale.getDefault()).format(new Date(ms));}
-    private void list(){screen("lijst","Mijn lijst",this::list);int count=0;try(Cursor c=db.list()){while(c.moveToNext()){count++;String code=c.getString(0),name=c.getString(1);int qty=c.getInt(2);cardRow("✓",name,qty+" ×",()->product(code));}}if(count==0)note("Je lijst is leeg. Scan een product om te beginnen.");section("Toevoegen");button("▣   Scan product",this::scan);secondary("Barcode invoeren",this::manualBarcode);if(count>0)cardRow("▥","Vergelijk winkels","Bekijk prijzen voor je lijst",this::compare);}
-    private void compare(){screen("winkels","Winkels",this::compare);int n=0;try(Cursor c=db.list()){n=c.getCount();}if(n==0){note("Voeg eerst producten toe aan je lijst.");button("Scan product",this::scan);return;}note("Prijsdekking voor je lijst van "+n+" producten");for(String shop:shops){int found=0;long total=0;try(Cursor c=db.allForShop(shop)){while(c.moveToNext()){if(!c.isNull(3)){found++;total+=(long)c.getInt(2)*c.getInt(3);}}}final int matched=found;final long sum=total;cardRow("▥",shop,matched==n?euro((int)Math.min(sum,Integer.MAX_VALUE))+" · alle prijzen bekend":matched+" van "+n+" prijzen bekend",()->shopDetails(shop));}}
-    private void shopDetails(String shop){screen("shop:"+shop,shop,()->shopDetails(shop));int missing=0;long total=0;try(Cursor c=db.allForShop(shop)){while(c.moveToNext()){String name=c.getString(1);int qty=c.getInt(2);if(c.isNull(3)){missing++;line(qty+" × "+name+" — prijs onbekend",null);}else{int amount=c.getInt(3);total+=(long)qty*amount;line(qty+" × "+name+" — "+euro(amount)+" per stuk",null);}}}note(missing==0?"Volledig op basis van recent vastgelegde prijzen: "+euro((int)Math.min(total,Integer.MAX_VALUE)):"Totaal onvolledig: "+missing+" prijsregels ontbreken.");}
-    private Integer parseCents(String s){String v=s.trim().replace("€","").replace(" ","").replace(",",".");try{java.math.BigDecimal n=new java.math.BigDecimal(v);int cents=n.movePointRight(2).intValueExact();return cents<0?null:cents;}catch(Exception ex){return null;}}
-    private void priceForm(String code,String suggestedShop,String suggestedAmount){screen("price:"+code,"Prijs vastleggen",()->priceForm(code,suggestedShop,suggestedAmount));note("Product: "+db.productName(code));EditText shop=input("Winkel",suggestedShop==null?"":suggestedShop);EditText amount=input("Betaalde prijs in euro",suggestedAmount==null?"":suggestedAmount);
-        button("Bewaar als bonprijs",()->{String s=shop.getText().toString().trim();Integer c=parseCents(amount.getText().toString());if(s.isEmpty()||c==null){toast("Controleer winkel en prijs");return;}db.recordPrice(code,s,c,"BON",null,null);product(code);});
-        button("Bewaar als handmatig geobserveerde prijs",()->{String s=shop.getText().toString().trim();Integer c=parseCents(amount.getText().toString());if(s.isEmpty()||c==null){toast("Controleer winkel en prijs");return;}db.recordPrice(code,s,c,"HANDMATIG",null,null);product(code);});
-        button("Actie vastleggen",()->{String s=shop.getText().toString().trim();Integer c=parseCents(amount.getText().toString());if(s.isEmpty()||c==null){toast("Controleer winkel en actieprijs");return;}actionForm(code,s,c);});}
-    private void actionForm(String code,String shop,int cents){screen("action:"+code,"Actie controleren",()->actionForm(code,shop,cents));note(shop+" — "+euro(cents));EditText original=input("Normale prijs (€), optioneel","");EditText days=input("Nog geldig (aantal dagen)","7");button("Actie bewaren",()->{try{int d=Integer.parseInt(days.getText().toString().trim());Integer regular=original.getText().toString().trim().isEmpty()?null:parseCents(original.getText().toString());if(d<1||d>365||(!original.getText().toString().trim().isEmpty()&&regular==null)){toast("Controleer prijs en geldigheid");return;}db.recordPrice(code,shop,cents,"ACTIE",System.currentTimeMillis()+86400000L*d,regular);product(code);}catch(Exception e){toast("Vul een geldig aantal dagen in");}});}
-    private void receipt(){
-        screen("bonnen","Bonnen",this::receipt);
-        File active=new File(getFilesDir(),"receipts/draft.json");
-        if(active.exists()||new File(getFilesDir(),"receipts/draft.json.bak").exists())
-            cardRow("☷","Bon verder controleren","Je concept is bewaard",()->startActivity(new Intent(this,ReceiptActivity.class)));
-        button("Bon scannen",()->startActivity(new Intent(this,ReceiptActivity.class).putExtra("capture",true)));
-        secondary("Foto kiezen",()->startActivity(new Intent(this,ReceiptActivity.class).putExtra("gallery",true)));
-        cardRow("+","Prijs handmatig toevoegen","Zonder bonfoto",this::manualReceipt);
-        section("Opgeslagen bonnen");
-        try(Cursor c=db.purchases()){while(c.moveToNext()){
-            String id=c.getString(0),shop=c.getString(1);long bought=c.getLong(2),sum=c.getLong(3);
-            cardRow("▤",shop,date(bought)+" · "+String.format(Locale.GERMANY,"€ %.2f",sum/100.0),
-                ()->startActivity(new Intent(this,ReceiptActivity.class).putExtra("purchaseId",id)));
-        }}
-    }
-    @Override protected void onResume(){super.onResume();if("bonnen".equals(currentKey)&&db!=null)receipt();}
-    private void manualReceipt(){screen("manualReceipt","Bonprijs toevoegen",this::manualReceipt);EditText barcode=input("Barcode van gekocht product","");EditText shop=input("Winkel","");EditText name=input("Productnaam als nieuw product","");EditText amount=input("Prijs (€)","");button("Controleer en bewaar",()->{String b=barcode.getText().toString().trim(),s=shop.getText().toString().trim();Integer cents=parseCents(amount.getText().toString());if(b.isEmpty()||s.isEmpty()||cents==null){toast("Barcode, winkel en prijs zijn verplicht");return;}if(db.productName(b)==null){String n=name.getText().toString().trim();if(n.isEmpty()){toast("Vul ook de productnaam in");return;}db.product(b,n,"");}db.recordPrice(b,s,cents,"BON",null,null);product(b);});}
-    private void settings(){
-        screen("settings","Instellingen",this::settings);
-        note("Weergave");
-        Switch toggle=new Switch(this);toggle.setText("Donkere modus");toggle.setTextSize(17);toggle.setTextColor(ink);
-        toggle.setPadding(dp(16),dp(12),dp(16),dp(12));toggle.setChecked(dark);
-        int[][] switchStates={new int[]{android.R.attr.state_checked},new int[]{}};
-        toggle.setThumbTintList(new android.content.res.ColorStateList(switchStates,new int[]{accent,muted}));
-        toggle.setTrackTintList(new android.content.res.ColorStateList(switchStates,new int[]{trackColor,border}));
-        toggle.setBackground(shape(card,16));
-        body.addView(toggle,new LinearLayout.LayoutParams(-1,dp(62)));
-        toggle.setOnCheckedChangeListener((view,checked)->{
-            dark=checked;getSharedPreferences("appearance",MODE_PRIVATE).edit().putBoolean("dark",checked).apply();
-            setTheme(checked ? R.style.BeneluxDarkTheme : R.style.BeneluxTheme);
-            palette();settings();
-        });
-        note(dark ? "Thema 4 · Donker & Rustig" : "Thema 3 · Natuurlijk Groen");
-        note("Je keuze blijft bewaard na het sluiten van de app.");
-        secondary("Terug",this::onBackPressed);
-    }
-    @Override public void onBackPressed(){
-        if("home".equals(currentKey)){
-            long now=System.currentTimeMillis();
-            if(now-lastBack<=2000){finish();return;}
-            lastBack=now;toast("Druk nog een keer op terug om af te sluiten");return;
-        }
-        if(!history.isEmpty()){
-            Runnable previous=history.pop();
-            restoring=true;
-            try{previous.run();}finally{restoring=false;}
-        }else home();
-    }
+    private void photoProduct(String key){pendingProduct=key;pendingShop="";pick();}
+    private void pick(){try{startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE),812);}catch(ActivityNotFoundException e){toast("Geen fotokiezer beschikbaar");}}
+    @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(request!=812||result!=RESULT_OK||data==null||data.getData()==null)return;Uri uri=data.getData();String productKey=pendingProduct,shopName=pendingShop;pendingProduct="";pendingShop="";images.execute(()->{try{ReceiptFiles files=new ReceiptFiles(getApplicationContext());ReceiptDraft temporary=new ReceiptDraft();ReceiptDraft.Page page=files.importImage(temporary,uri);File source=files.page(temporary,page);File folder=new File(getFilesDir(),"catalog-images");if(!folder.isDirectory()&&!folder.mkdirs())throw new IOException();File destination=new File(folder,UUID.randomUUID()+".jpg");if(!source.renameTo(destination))throw new IOException();files.folder(temporary).delete();runOnUiThread(()->{if(isDestroyed())return;try{if(!shopName.isEmpty())getPreferences(0).edit().putString("logo:"+shopName,destination.getAbsolutePath()).apply();else{for(CatalogRepository.Product product:catalog.products("",""))if(product.key.equals(productKey)){catalog.image(product,destination.getAbsolutePath());break;}}populate();toast("Afbeelding opgeslagen");}catch(Exception e){toast("Afbeelding koppelen mislukt");}});}catch(Exception e){runOnUiThread(()->toast("Foto kon niet worden opgeslagen"));}});}
+    private String money(long cents){return String.format(new Locale("nl","NL"),"€ %.2f",cents/100.0);}
+    private String format(long time){return new SimpleDateFormat("dd-MM-yyyy",Locale.ROOT).format(new Date(time));}
+    private void toast(String message){Toast.makeText(this,message,Toast.LENGTH_LONG).show();}
 }
-
