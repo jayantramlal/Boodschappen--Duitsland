@@ -37,4 +37,10 @@ public class ReceiptRecognitionTest {
   String raw=ITEM+"Melk 1,00\nTotaal 0,64\nBankpas 0,64";
   try{ReceiptRecognition.select(64,Arrays.asList(raw));fail();}catch(ReceiptRecognition.Failure expected){assertTrue(expected.report.contains("Melk"));assertTrue(expected.report.contains("Berekend uit regels: € 1,64"));}
  }
+ @Test public void initialScanAlsoUsesTheValidAlternativeReading()throws Exception{
+  String good=ITEM+"Totaal 0,64",bad="Broccoli 0,64\nOnbekende betaaltekst 0,64\nTotaal 0,64";assertEquals(good,ReceiptRecognition.fresh(Arrays.asList(bad,good)));
+ }
+ @Test public void partialPageWithoutTotalIsKeptForFurtherScanning()throws Exception{
+  String partial="Broccoli 1,48";assertEquals(partial,ReceiptRecognition.fresh(Arrays.asList(partial,"Broccoli")));
+ }
 }

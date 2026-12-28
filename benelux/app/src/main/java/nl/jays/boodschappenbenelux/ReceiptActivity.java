@@ -297,7 +297,7 @@ public class ReceiptActivity extends Activity {
                 }
                 for(ReceiptDraft.Page p:work.pages)if(!p.done){
                     Text result=Tasks.await(recognizer.process(InputImage.fromFilePath(getApplicationContext(),Uri.fromFile(storage.page(work,p)))),45,TimeUnit.SECONDS);
-                    p.text=orderedText(result);p.done=true;
+                    p.text=ReceiptRecognition.fresh(Arrays.asList(orderedText(result),result.getText()));p.done=true;
                     // Repeated auto captures must not create extra receipt lines.
                     work.recognize();storage.save(work);
                 }

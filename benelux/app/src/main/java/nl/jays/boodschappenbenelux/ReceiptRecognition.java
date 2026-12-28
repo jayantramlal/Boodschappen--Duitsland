@@ -9,6 +9,14 @@ final class ReceiptRecognition {
         final String report;
         Failure(String message,String report){super(message);this.report=report;}
     }
+    static String fresh(List<String> readings)throws Failure{
+        Integer total=null;
+        for(String raw:readings){ReceiptParser.Document doc=ReceiptParser.document(raw);if(!valid(doc,doc.totalCents))continue;
+            if(total!=null&&!total.equals(doc.totalCents))throw new Failure("De foto levert verschillende totalen op. Controleer de bonfoto.",report(null,readings));total=doc.totalCents;
+        }
+        // A partial page may not contain the total yet; retain it for the next page.
+        return total==null?readings.get(0):select(total,readings);
+    }
     static String select(Integer expected,List<String> readings)throws Failure{
         String chosen=null;ReceiptParser.Document best=null;
         for(String raw:readings){
