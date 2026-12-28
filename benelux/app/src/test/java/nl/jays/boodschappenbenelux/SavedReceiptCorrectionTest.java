@@ -83,9 +83,12 @@ public class SavedReceiptCorrectionTest {
         assertNotNull(type);type.performClick();
         AlertDialog choices=ShadowAlertDialog.getLatestAlertDialog();
         choices.getListView().performItemClick(choices.getListView().getChildAt(0),0,0);
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         assertEquals(-64,files.purchase(d.id).total());
         AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
+        assertEquals("Bonregel corrigeren?",Shadows.shadowOf(confirm).getTitle().toString());
         confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
         assertEquals(64,files.purchase(d.id).total());
       }finally{review.pause().stop().destroy();}
       home.restart().start().resume().visible();
