@@ -1,0 +1,74 @@
+name: Boodschappen tester
+on:
+  workflow_dispatch:
+  push:
+    branches: [editie-2, tester/boodschappen-basis]
+    paths:
+      - 'benelux/**'
+      - '.github/workflows/tester.yml'
+  pull_request:
+    branches: [editie-2]
+    paths:
+      - 'benelux/**'
+      - '.github/workflows/tester.yml'
+permissions:
+  contents: read
+concurrency:
+  group: boodschappen-tester-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  tester:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    defaults:
+      run:
+        working-directory: benelux
+        shell: bash
+    steps:
+      - name: Broncode ophalen
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Tester zelf controleren
+        run: python3 -m unittest discover -s scripts -p test_tester_report.py -v
+      - name: Java installeren
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Gradle installeren
+        uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
+        with:
+          gradle-version: '8.9'
+          cache-read-only: true
+      - name: Verplichte apptests uitvoeren
+        id: tests
+        timeout-minutes: 20
+        run: gradle --no-daemon :app:testDebugUnitTest --rerun-tasks
+      - name: Debug-APK bouwen
+        id: apk
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          gradle --no-daemon :app:assembleDebug
+          mkdir -p app/build/tester
+          sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/tester/APK-SHA256.txt
+          printf '%s\n' "$GITHUB_SHA" > app/build/tester/COMMIT.txt
+      - name: Rapport en verplichte controles beoordelen
+        if: always()
+        env:
+          TEST_OUTCOME: ${{ steps.tests.outcome }}
+          BUILD_OUTCOME: ${{ steps.apk.outcome }}
+        run: python3 scripts/tester_report.py --execution "$TEST_OUTCOME" --build "$BUILD_OUTCOME"
+      - name: Bewijs ook bij fouten bewaren
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Boodschappen-testrapport-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            benelux/app/build/tester/
+            benelux/app/build/test-results/testDebugUnitTest/
+            benelux/app/build/reports/tests/testDebugUnitTest/
+            benelux/app/build/receipt-qa/
+          if-no-files-found: error
+          retention-days: 7
