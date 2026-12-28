@@ -43,4 +43,10 @@ public class ReceiptRecognitionTest {
  @Test public void partialPageWithoutTotalIsKeptForFurtherScanning()throws Exception{
   String partial="Broccoli 1,48";assertEquals(partial,ReceiptRecognition.fresh(Arrays.asList(partial,"Broccoli")));
  }
+ @Test public void anotherPhotoStartsAProductSectionAfterEarlierTotal(){
+  ReceiptParser.Document doc=ReceiptParser.document(ReceiptParser.mergePages(Arrays.asList(ITEM+"Totaal 0,64\nOnbekende betaaltekst 0,64","Melk 1,29")));assertEquals(2,doc.lines.size());assertEquals("Melk",doc.lines.get(1).label);
+ }
+ @Test public void unnamedDiscountOnNextPhotoStillBelongsToAdjacentItem(){
+  ReceiptParser.Document doc=ReceiptParser.document(ReceiptParser.mergePages(Arrays.asList("Broccoli 1,48","Korting -0,84\nTotaal 0,64")));assertEquals(1,doc.lines.size());assertEquals(84,doc.lines.get(0).discountCents);assertTrue(ReceiptRecognition.valid(doc,64));
+ }
 }

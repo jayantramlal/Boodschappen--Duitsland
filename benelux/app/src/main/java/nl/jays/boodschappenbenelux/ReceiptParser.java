@@ -49,6 +49,7 @@ final class ReceiptParser {
         ArrayList<DiscountProposal> unlinked=new ArrayList<>();
         ArrayList<PercentProposal> percentages=new ArrayList<>();
         for(String s:raw.split("\\r?\\n")){
+            if(s.equals("\f")){if(itemsFinished)previous=null;itemsFinished=false;waitingTotal=false;pending="";computedWeightPrice=null;continue;}
             String line=s.trim().replace('−','-').replaceAll("\\s+"," ");if(line.isEmpty())continue;
             line=line.replaceAll("(?i)\\blid[li1|\\]]\\s*p[l1i|}]us\\b","Lidl Plus");
             line=line.replaceFirst("(?i)^(totaal|total|summe|gesamtsumme)(?=\\d)","$1 ");
@@ -312,6 +313,7 @@ final class ReceiptParser {
                 boolean same=true;for(int j=0;j<n;j++)if(!normalized(merged.get(merged.size()-n+j)).equals(normalized(next.get(j)))){same=false;break;}
                 if(same){overlap=n;break;}
             }
+            if(overlap<next.size()&&!merged.isEmpty())merged.add("\f");
             for(int i=overlap;i<next.size();i++)merged.add(next.get(i));
         }StringBuilder result=new StringBuilder();for(String line:merged){if(result.length()>0)result.append('\n');result.append(line);}return result.toString();
     }
