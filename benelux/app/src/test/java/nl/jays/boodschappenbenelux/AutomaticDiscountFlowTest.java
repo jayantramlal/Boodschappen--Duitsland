@@ -54,4 +54,8 @@ public class AutomaticDiscountFlowTest {
   db=new Store(app);try(Cursor c=db.getReadableDatabase().rawQuery("SELECT label,discount_manual FROM receipt_items",null)){assertTrue(c.moveToFirst());assertEquals("Broccoli",c.getString(0));assertEquals(0,c.getInt(1));}
   assertEquals(4,db.getReadableDatabase().getVersion());
  }
+ @Test public void backgroundOverviewCheckUpdatesLegacyDiscountWithoutOpeningReceipt()throws Exception{
+  ReceiptDraft d=legacySaved();assertEquals(1,files.checkAutomaticDiscounts());assertEquals(0,files.checkAutomaticDiscounts());
+  CatalogRepository.Offer offer=new CatalogRepository(db).products("","").get(0).offers.get(0);assertTrue(offer.hasDiscount());assertEquals(64,offer.cents);assertEquals(35,offer.discountTotalCents);
+ }
 }

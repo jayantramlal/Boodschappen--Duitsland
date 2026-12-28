@@ -22,6 +22,16 @@ final class ReceiptFiles {
     void save(ReceiptDraft d) throws Exception {write(active(),d.json().toString());}
     void archive(ReceiptDraft d) throws Exception {write(new AtomicFile(new File(folder(d),"receipt.json")),d.json().toString());}
     ReceiptDraft purchase(String id)throws Exception{if(!id.matches("[a-fA-F0-9-]{36}"))throw new IOException("Ongeldige bon");ReceiptDraft draft=ReceiptDraft.from(new JSONObject(new String(new AtomicFile(new File(new File(root,id),"receipt.json")).readFully(),"UTF-8")));try(Store db=new Store(context)){db.readPurchase(draft);}return draft;}
+    /** Recheck old saved OCR once; called in the background when the overview resumes. */
+    int checkAutomaticDiscounts(){
+        ArrayList<String> ids=new ArrayList<>();
+        try(Store db=new Store(context);android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT id FROM purchases WHERE discount_scan_version<1",null)){
+            while(c.moveToNext())ids.add(c.getString(0));
+        }
+        int checked=0;
+        for(String id:ids)try{purchase(id);checked++;}catch(Exception e){android.util.Log.w("ReceiptFiles","Bon kon niet automatisch worden gecontroleerd",e);}
+        return checked;
+    }
     void clear(){active().delete();}
     void discard(ReceiptDraft d){clear();File directory=new File(root,d.id);if(d.id.matches("[a-fA-F0-9-]{36}")){File[] all=directory.listFiles();if(all!=null)for(File f:all)if(f.isFile())f.delete();directory.delete();}}
 

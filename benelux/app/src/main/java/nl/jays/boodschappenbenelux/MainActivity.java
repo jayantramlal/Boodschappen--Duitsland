@@ -26,6 +26,8 @@ public class MainActivity extends Activity {
   private boolean previews = true;
   private EditText search;
   private final ExecutorService images = Executors.newSingleThreadExecutor();
+  private final ExecutorService discountChecks = Executors.newSingleThreadExecutor();
+  private boolean checkingDiscounts;
   private int generation;
   private final android.util.LruCache<String, Bitmap> cache =
       new android.util.LruCache<String, Bitmap>(12 * 1024 * 1024) {
@@ -66,6 +68,20 @@ public class MainActivity extends Activity {
   protected void onResume() {
     super.onResume();
     if (body != null) populate();
+    if (!checkingDiscounts && !discountChecks.isShutdown()) {
+      checkingDiscounts = true;
+      Context app = getApplicationContext();
+      discountChecks.execute(() -> {
+        int checked = 0;
+        try { checked = new ReceiptFiles(app).checkAutomaticDiscounts(); }
+        catch (Exception e) { android.util.Log.w("MainActivity", "Kortingen controleren niet voltooid", e); }
+        final boolean refresh = checked > 0;
+        runOnUiThread(() -> {
+          checkingDiscounts = false;
+          if (refresh && !isDestroyed() && !isFinishing() && body != null) populate();
+        });
+      });
+    }
   }
 
   @Override
@@ -83,6 +99,7 @@ public class MainActivity extends Activity {
   protected void onDestroy() {
     generation++;
     images.shutdown();
+    discountChecks.shutdown();
     store.close();
     super.onDestroy();
   }

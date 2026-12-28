@@ -169,7 +169,6 @@ final class Store extends SQLiteOpenHelper {
 
     /** One-time upgrade from original OCR text; never changes the paid amount or manual overrides. */
     private void applyAutomaticDiscounts(ReceiptDraft archive){
-        if(archive.raw.trim().isEmpty())return;
         SQLiteDatabase d=getWritableDatabase();
         try(Cursor c=d.rawQuery("SELECT discount_scan_version FROM purchases WHERE id=?",new String[]{archive.id})){
             if(!c.moveToFirst()||c.getInt(0)>=1)return;
