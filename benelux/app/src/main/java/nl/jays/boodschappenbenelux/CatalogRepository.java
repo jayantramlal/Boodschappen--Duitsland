@@ -17,13 +17,17 @@ final class CatalogRepository {
     long bought;
     int cents;
     Integer originalCents;
-    long discountTotalCents;
+    long discountTotalCents, lineOriginalCents, linePaidCents;
+    String quantity="1", quantityUnit="";
+    boolean measured;
+
     boolean hasDiscount() { return originalCents != null && discountTotalCents > 0; }
   }
 
   private static final class PriceSummary {
     BigDecimal quantity = BigDecimal.ZERO;
     long gross, discount;
+    String unit="";
     final Set<String> lines = new HashSet<>();
   }
 
@@ -45,7 +49,7 @@ final class CatalogRepository {
   List<Product> products(String query, String shop) {
     Map<String, Product> map = new LinkedHashMap<>();
     String sql =
-        "SELECT ri.label,ri.barcode,p.store,p.id,p.bought,pr.cents,COALESCE(pd.image_url,''),ri.quantity,ri.line_cents,ri.discount_cents,ri.line_id FROM"
+        "SELECT ri.label,ri.barcode,p.store,p.id,p.bought,pr.cents,COALESCE(pd.image_url,''),ri.quantity,ri.line_cents,ri.discount_cents,ri.line_id,ri.quantity_unit FROM"
             + " receipt_items ri JOIN purchases p ON p.id=ri.receipt_id LEFT JOIN products pd ON"
             + " pd.barcode=ri.barcode LEFT JOIN prices pr ON pr.purchase_id=p.id AND"
             + " pr.barcode=ri.barcode WHERE ri.type=? ORDER BY p.bought DESC,ri.label";
@@ -62,6 +66,7 @@ final class CatalogRepository {
           summary.quantity = summary.quantity.add(new BigDecimal(c.getString(7)));
           summary.gross += c.getLong(8);
           summary.discount += c.getLong(9);
+          if(summary.unit.isEmpty())summary.unit=c.getString(11);
         }
         if (!key(name).contains(key(query)) || (!shop.isEmpty() && !store.equals(shop))) continue;
         Product product = map.get(k);
@@ -86,6 +91,10 @@ final class CatalogRepository {
     }
     for (Product product : map.values()) for (Offer offer : product.offers) {
       PriceSummary summary = summaries.get(offer.receipt + "|" + offer.barcode);
+      if(summary!=null){
+        offer.lineOriginalCents=summary.gross;offer.linePaidCents=summary.gross-summary.discount;offer.quantity=summary.quantity.stripTrailingZeros().toPlainString();offer.quantityUnit=summary.unit;
+        offer.measured=summary.unit.matches("kg|g|l|ml")||summary.quantity.stripTrailingZeros().scale()>0;
+      }
       if (summary != null && summary.discount > 0 && summary.quantity.signum() > 0) {
         offer.originalCents = BigDecimal.valueOf(summary.gross).divide(summary.quantity, 0, RoundingMode.HALF_UP).intValueExact();
         offer.discountTotalCents = summary.discount;

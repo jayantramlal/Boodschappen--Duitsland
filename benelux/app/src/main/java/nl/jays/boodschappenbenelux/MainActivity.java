@@ -575,6 +575,9 @@ public class MainActivity extends Activity {
 
   private void priceBlock(LinearLayout parent, CatalogRepository.Offer offer) {
     String key = offer.receipt + ":" + offer.barcode;
+    long displayPaid=offer.measured?offer.linePaidCents:offer.cents;
+    long displayOriginal=offer.measured?offer.lineOriginalCents:(offer.originalCents==null?offer.cents:offer.originalCents);
+    if(offer.measured)label(parent,offer.quantity.replace('.',',')+" "+(offer.quantityUnit.isEmpty()?"eenheid":offer.quantityUnit),13,c.muted);
     if (offer.hasDiscount()) {
       TextView badge = text("Aanbieding", 13, c.accent);
       badge.setTypeface(null, 1);
@@ -585,23 +588,23 @@ public class MainActivity extends Activity {
     prices.setGravity(Gravity.CENTER_VERTICAL);
     if (offer.hasDiscount()) {
       TextView original = new OriginalPriceView(this);
-      original.setText(money(offer.originalCents));
+      original.setText(money(displayOriginal));
       original.setTextSize(17);
       original.setTextColor(c.muted);
-      original.setContentDescription("Oorspronkelijke prijs " + money(offer.originalCents));
+      original.setContentDescription("Oorspronkelijke prijs " + money(displayOriginal));
       original.setTag("originalPrice:" + key);
       original.setPadding(0, dp(5), dp(14), dp(5));
       prices.addView(original, new LinearLayout.LayoutParams(-2, -2));
     }
-    TextView paid = text(money(offer.cents), offer.hasDiscount() ? 23 : 18, c.accent);
+    TextView paid = text(money(displayPaid), offer.hasDiscount() ? 23 : 18, c.accent);
     paid.setTypeface(null, 1);
     paid.setTag("paidPrice:" + key);
-    paid.setContentDescription((offer.hasDiscount() ? "Aanbiedingsprijs " : "Prijs ") + money(offer.cents));
+    paid.setContentDescription((offer.hasDiscount() ? "Aanbiedingsprijs " : "Prijs ") + money(displayPaid));
     paid.setPadding(0, dp(5), 0, dp(5));
     prices.addView(paid, new LinearLayout.LayoutParams(0, -2, 1));
     parent.addView(prices, new LinearLayout.LayoutParams(-1, -2));
     if (offer.hasDiscount()) {
-      long unitDiscount = (long) offer.originalCents - offer.cents;
+      long unitDiscount = displayOriginal-displayPaid;
       String discount = unitDiscount > 0 ? "Korting " + money(unitDiscount) : "Korting op de bon " + money(offer.discountTotalCents);
       if (unitDiscount > 0 && unitDiscount != offer.discountTotalCents)
         discount += " per stuk / eenheid · " + money(offer.discountTotalCents) + " op de bon";
@@ -610,6 +613,7 @@ public class MainActivity extends Activity {
       savings.setPadding(0, 0, 0, dp(5));
       parent.addView(savings);
     }
+    if(offer.measured&&!offer.quantityUnit.isEmpty())label(parent,money(offer.cents)+" per "+offer.quantityUnit,13,c.muted);
   }
 
   private void openImage(String id, int index) {

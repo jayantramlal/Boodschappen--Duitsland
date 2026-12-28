@@ -25,11 +25,28 @@ final class ReceiptFiles {
     /** Recheck old saved OCR once; called in the background when the overview resumes. */
     int checkAutomaticDiscounts(){
         ArrayList<String> ids=new ArrayList<>();
-        try(Store db=new Store(context);android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT id FROM purchases WHERE discount_scan_version<1",null)){
+        try(Store db=new Store(context);android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT id FROM purchases WHERE discount_scan_version<"+Store.AUTO_DISCOUNT_VERSION+"",null)){
             while(c.moveToNext())ids.add(c.getString(0));
         }
         int checked=0;
-        for(String id:ids)try{purchase(id);checked++;}catch(Exception e){android.util.Log.w("ReceiptFiles","Bon kon niet automatisch worden gecontroleerd",e);}
+        for(String id:ids)try{
+            ReceiptDraft draft=purchase(id);
+            try(Store db=new Store(context)){
+                if(db.needsPhotoRepair(id)&&!draft.pages.isEmpty()){
+                    com.google.mlkit.vision.text.TextRecognizer recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+                    try{
+                        ArrayList<String> parts=new ArrayList<>();
+                        for(ReceiptDraft.Page p:draft.pages){
+                            File image=page(draft,p);if(!image.isFile())continue;
+                            com.google.mlkit.vision.text.Text text=com.google.android.gms.tasks.Tasks.await(recognizer.process(com.google.mlkit.vision.common.InputImage.fromFilePath(context,Uri.fromFile(image))),45,java.util.concurrent.TimeUnit.SECONDS);
+                            parts.add(ReceiptActivity.orderedText(text));
+                        }
+                        if(!parts.isEmpty())db.repairReceiptFromRecognizedText(id,ReceiptParser.mergePages(parts));
+                    }finally{recognizer.close();}
+                }
+            }
+            checked++;
+        }catch(Exception e){android.util.Log.w("ReceiptFiles","Bon kon niet automatisch worden gecontroleerd",e);}
         return checked;
     }
     void clear(){active().delete();}

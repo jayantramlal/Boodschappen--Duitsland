@@ -11,7 +11,7 @@ final class ReceiptParser {
     private static final Pattern MONEY=Pattern.compile("(?i)(-?\\d{1,6}[,.]\\d{2})(-?)\\s*(?:EUR|€)?\\s*(?:[A-D*])?\\s*$");
     private static final Pattern QUANTITY=Pattern.compile("(?i)(\\d{1,4}(?:[,.]\\d{1,3})?)\\s*(?:stk\\.?|st\\.?|kg|l)?\\s*[x×*]\\s*(\\d{1,5}[,.]\\d{2})");
     static final class Line {
-        String id=UUID.randomUUID().toString(),label,barcode="",quantity="1",type=PRODUCT;
+        String id=UUID.randomUUID().toString(),label,barcode="",quantity="1",quantityUnit="",type=PRODUCT;
         int cents,unitCents,discountCents;
         boolean uncertain,edited;
         String reason="",unitText=null,discountText=null;
@@ -43,13 +43,17 @@ final class ReceiptParser {
     }
     static Document document(String raw){
         Document d=new Document();d.raw=raw;d.shop=shop(raw);d.date=date(raw);
-        String pending="";Line previous=null;
+        String pending="";Line previous=null,computedWeightPrice=null;
         ArrayList<DiscountProposal> unlinked=new ArrayList<>();
         ArrayList<PercentProposal> percentages=new ArrayList<>();
         for(String s:raw.split("\\r?\\n")){
-            String line=s.trim().replaceAll("\\s+"," ");if(line.isEmpty())continue;
+            String line=s.trim().replace('−','-').replaceAll("\\s+"," ");if(line.isEmpty())continue;
+            line=line.replaceAll("(?i)\\blid[li1|\\]]\\s*p[l1i|}]us\\b","Lidl Plus");
             String lower=line.toLowerCase(Locale.ROOT);
-            if(lower.contains("ersparnis")||lower.contains("sie sparen"))continue;
+            if(lower.matches("^(omschrijving|beschreibung|eur|€)$"))continue;
+            if(lower.contains("ersparnis")||lower.contains("sie sparen")||lower.contains("besparing")||lower.contains("bespaard")) { pending="";previous=null;continue; }
+            if(lower.matches("^(?:aantal\\b|bankpas\\b|kopie kaarthouder|terminal\\b|aid\\b|kaart\\b|volgnr|kaartbetaling|geen cvm|leesmethode|betaling gelukt|bedr[. ]).*")) {pending="";previous=null;continue;}
+            if(lower.matches("^[a-d]?\\s*(?:7|9|19|21)\\s+\\d+[,.]\\d{2}\\s+\\d+[,.]\\d{2}(?:\\s+\\d+[,.]\\d{2})?.*")) {pending="";continue;}
             Matcher amount=MONEY.matcher(line);
             boolean has=amount.find();
             if(lower.matches("^(?:gesamt(?:betrag)?|gesamtsumme|summe|total|totaal|te betalen|zu zahlen|endbetrag|betrag eur)\\b.*")&&!lower.contains("erspar")){
@@ -62,13 +66,23 @@ final class ReceiptParser {
             }
             if(lower.matches("^[a-d]?\\s*(?:7|19|9|21)[,.]\\d{2}\\s*%.*"))continue;
             Matcher quantity=QUANTITY.matcher(line);
-            if(quantity.find()&&quantity.start()==0&&previous!=null){
+            if(quantity.find()&&quantity.start()==0){
                 try{
                     String q=quantity.group(1).replace(',','.');Integer unit=money(quantity.group(2));
-                    if(unit!=null){BigDecimal n=new BigDecimal(q);long calculated=n.multiply(BigDecimal.valueOf(unit)).setScale(0,RoundingMode.HALF_UP).longValueExact();
-                        previous.quantity=n.stripTrailingZeros().toPlainString();previous.unitCents=unit;
-                        if(Math.abs(calculated-previous.cents)>1)previous.flag("Aantal en regelbedrag controleren");}
-                }catch(Exception e){previous.flag("Aantal controleren");}
+                    if(unit!=null){
+                        BigDecimal n=new BigDecimal(q);long calculated=n.multiply(BigDecimal.valueOf(unit)).setScale(0,RoundingMode.HALF_UP).longValueExact();
+                        if(n.signum()<=0||n.compareTo(new BigDecimal("10000"))>0||calculated>100000000)throw new IllegalArgumentException();
+                        if(!pending.isEmpty()&&!isDiscountLabel(normalized(pending))){
+                            int lineAmount=(has&&amount.start()>=quantity.end()&&money(amount.group(1)+amount.group(2))!=null)?money(amount.group(1)+amount.group(2)):(int)calculated;
+                            previous=new Line(pending,lineAmount);d.lines.add(previous);computedWeightPrice=previous;pending="";
+                        }
+                        if(previous!=null&&PRODUCT.equals(previous.type)){
+                            previous.quantity=n.stripTrailingZeros().toPlainString();previous.unitCents=unit;
+                            Matcher measure=Pattern.compile("(?i)\\b(kg|g|ml|l|stk|st)\\b").matcher(line);if(measure.find())previous.quantityUnit=measure.group(1).toLowerCase(Locale.ROOT);
+                            if(Math.abs(calculated-previous.cents)>1)previous.flag("Aantal en regelbedrag controleren");
+                        }
+                    }
+                }catch(Exception e){if(previous!=null)previous.flag("Aantal controleren");}
                 continue;
             }
             if(!has&&isDiscountLabel(lower)){
@@ -89,6 +103,9 @@ final class ReceiptParser {
             }
             String label=line.substring(0,amount.start()).replaceAll("[.*: ]+$","").trim();
             Integer cents=money(amount.group(1)+amount.group(2));if(cents==null)continue;
+            if(label.isEmpty()&&pending.isEmpty()&&computedWeightPrice!=null&&cents>=0&&Math.abs((long)cents-computedWeightPrice.cents)<=1){
+                computedWeightPrice.cents=cents;computedWeightPrice=null;continue;
+            }
             if(label.isEmpty()&&!pending.isEmpty()){label=pending;pending="";}
             if(label.length()<2||!label.matches(".*[\\p{L}].*"))continue;
             Line inline=inlinePromotion(line);
@@ -122,6 +139,7 @@ final class ReceiptParser {
             if(quantity.find()){
                 try{item.quantity=new BigDecimal(quantity.group(1).replace(',','.')).stripTrailingZeros().toPlainString();
                     Integer u=money(quantity.group(2));if(u!=null)item.unitCents=u;
+                    Matcher measure=Pattern.compile("(?i)\\b(kg|g|ml|l|stk|st)\\b").matcher(label);if(measure.find())item.quantityUnit=measure.group(1).toLowerCase(Locale.ROOT);
                     String stripped=(label.substring(0,quantity.start())+label.substring(quantity.end())).trim();if(!stripped.isEmpty())item.label=stripped;
                     long sum=new BigDecimal(item.quantity).multiply(BigDecimal.valueOf(item.unitCents)).setScale(0,RoundingMode.HALF_UP).longValueExact();
                     if(Math.abs(sum-Math.abs((long)item.cents))>1)item.flag("Aantal en prijs controleren");
