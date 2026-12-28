@@ -1,0 +1,38 @@
+name: APK 2.0.1 rechtstreeks downloaden
+on:
+  push:
+    branches: [editie-2]
+    paths: ['.github/workflows/apk-download.yml']
+jobs:
+  publish-download:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Geteste APK ophalen
+        uses: actions/download-artifact@v4
+        with:
+          name: Boodschappen-BeNeLux-Duitsland-2.0.1
+          run-id: 52296308378
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: downloaded
+      - name: Exact geteste APK controleren
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp downloaded/outputs/apk/release/app-release.apk Boodschappen-Duitsland-2.0.1.apk
+          echo '3f254c63dcebfd720637885b2db81208c75384ac1663c463f098d0aa4cc679fd  Boodschappen-Duitsland-2.0.1.apk' | sha256sum --check
+      - name: Vaste APK-download publiceren
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release create v2.0.1-download Boodschappen-Duitsland-2.0.1.apk \
+            --repo jayantramlal/Boodschappen--Duitsland \
+            --target 1d57aff37a6aa5af11dd7abe3a68f77d3d04dc2e \
+            --prerelease --latest=false \
+            --title 'Boodschappen Duitsland 2.0.1 - APK download' \
+            --notes 'Dezelfde ondertekende APK als de geslaagde build met 73 automatische tests. Download het APK-bestand onder Assets en installeer als update over 2.0.0.'
