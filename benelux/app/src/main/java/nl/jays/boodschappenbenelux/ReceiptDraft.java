@@ -14,6 +14,17 @@ final class ReceiptDraft {
         String file="",hash="",text="";boolean done,qualityWarning;
     }
     long total(){long n=0;for(ReceiptParser.Line line:lines)n+=line.net();return n;}
+    /** The review contains purchases only; a reduction is a product attribute. */
+    void normalizeProductModel(){
+        Iterator<ReceiptParser.Line> rows=lines.iterator();
+        while(rows.hasNext()){
+            ReceiptParser.Line l=rows.next();
+            if(ReceiptParser.PRODUCT.equals(l.type))continue;
+            if(ReceiptParser.DISCOUNT.equals(l.type)&&!ReceiptParser.isDiscountLabel(ReceiptParser.normalized(l.label))){
+                l.type=ReceiptParser.PRODUCT;l.cents=Math.abs(l.cents);l.discountCents=0;l.manualKind=2;
+            }else rows.remove();
+        }
+    }
     void recognize(){
         ArrayList<String> parts=new ArrayList<>();for(Page p:pages)if(p.done)parts.add(p.text);
         String merged=ReceiptParser.mergePages(parts);if(merged.equals(raw))return;
@@ -28,6 +39,7 @@ final class ReceiptDraft {
             else if(!old.edited){int at=lines.indexOf(old);lines.set(at,proposed);}
             // Do not overwrite corrected items, even after adding more photos.
         }
+        normalizeProductModel();
         // A single matching boundary line is ambiguous. Mark it instead of deleting a real purchase.
         for(int i=1;i<lines.size();i++){
             ReceiptParser.Line a=lines.get(i-1),b=lines.get(i);
@@ -68,3 +80,4 @@ final class ReceiptDraft {
         a=j.optJSONArray("removed");if(a!=null)for(int i=0;i<a.length();i++)d.removed.add(a.getString(i));a=j.optJSONArray("pending");if(a!=null)for(int i=0;i<a.length();i++)d.pending.add(a.getString(i));return d;
     }
 }
+

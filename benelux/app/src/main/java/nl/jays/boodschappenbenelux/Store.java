@@ -6,8 +6,8 @@ import android.database.sqlite.*;
 import java.util.*;
 
 final class Store extends SQLiteOpenHelper {
-    static final int AUTO_DISCOUNT_VERSION=5;
-    Store(Context c) { super(c, "benelux.db", null, 5); }
+    static final int AUTO_DISCOUNT_VERSION=6;
+    Store(Context c) { super(c, "benelux.db", null, 6); }
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE products(barcode TEXT PRIMARY KEY,name TEXT NOT NULL,size TEXT DEFAULT '',image_url TEXT DEFAULT '')");
         d.execSQL("CREATE TABLE shopping(barcode TEXT PRIMARY KEY,quantity INTEGER NOT NULL DEFAULT 1,FOREIGN KEY(barcode) REFERENCES products(barcode))");
@@ -31,6 +31,22 @@ final class Store extends SQLiteOpenHelper {
         if(old<3){receiptTables(d);d.execSQL("ALTER TABLE prices ADD COLUMN purchase_id TEXT");}
         if(old<4)discountColumns(d);
         if(old<5)unitColumn(d);
+        if(old<6)upgradeProductModel(d);
+    }
+    /** Old type errors must not hide an actual purchase after the product-only update. */
+    private void upgradeProductModel(SQLiteDatabase d){
+        try(Cursor exists=d.rawQuery("SELECT name FROM sqlite_master WHERE type='table' AND name='purchases'",null)){if(!exists.moveToFirst())return;}
+        ArrayList<String[]> fixes=new ArrayList<>();
+        try(Cursor c=d.rawQuery("SELECT receipt_id,line_id,label,line_cents,barcode FROM receipt_items WHERE type=?",new String[]{ReceiptParser.DISCOUNT})){
+            while(c.moveToNext())if(!ReceiptParser.isDiscountLabel(ReceiptParser.normalized(c.getString(2))))fixes.add(new String[]{c.getString(0),c.getString(1),c.getString(2),Long.toString(Math.abs(c.getLong(3))),c.isNull(4)?"":c.getString(4)});
+        }
+        Set<String> changed=new HashSet<>();
+        for(String[] fix:fixes){
+            ReceiptParser.Line l=new ReceiptParser.Line(fix[2],Integer.parseInt(fix[3]));
+            ContentValues row=new ContentValues();row.put("type",ReceiptParser.PRODUCT);row.put("line_cents",l.cents);row.put("discount_cents",0);row.put("discount_manual",2);row.put("barcode",fix[4].isEmpty()?receiptBarcode(l):fix[4]);
+            d.update("receipt_items",row,"receipt_id=? AND line_id=?",new String[]{fix[0],fix[1]});changed.add(fix[0]);
+        }
+        for(String id:changed){rebuildPurchasePrices(d,id);ContentValues pending=new ContentValues();pending.put("discount_scan_version",0);d.update("purchases",pending,"id=?",new String[]{id});}
     }
     void product(String barcode,String name,String size) {
         product(barcode,name,size,"");
@@ -295,4 +311,5 @@ final class Store extends SQLiteOpenHelper {
     Cursor purchases(){return getReadableDatabase().rawQuery("SELECT id,store,bought,calculated_cents,total_cents FROM purchases ORDER BY created DESC",null);}
 
 }
+
 

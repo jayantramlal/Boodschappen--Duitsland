@@ -63,7 +63,7 @@ public class WeightedLidlReceiptTest {
  }
  @Test public void versionFourMigrationKeepsManualMarkerAndAddsUnit(){
   db.close();app.deleteDatabase("benelux.db");SQLiteDatabase old=app.openOrCreateDatabase("benelux.db",0,null);old.execSQL("CREATE TABLE receipt_items(label TEXT,quantity TEXT,discount_manual INTEGER)");old.execSQL("INSERT INTO receipt_items VALUES('Broccoli','0.644',1)");old.setVersion(4);old.close();db=new Store(app);
-  try(Cursor c=db.getReadableDatabase().rawQuery("SELECT label,quantity,discount_manual,quantity_unit FROM receipt_items",null)){assertTrue(c.moveToFirst());assertEquals("Broccoli",c.getString(0));assertEquals("0.644",c.getString(1));assertEquals(1,c.getInt(2));assertEquals("",c.getString(3));}assertEquals(5,db.getReadableDatabase().getVersion());
+  try(Cursor c=db.getReadableDatabase().rawQuery("SELECT label,quantity,discount_manual,quantity_unit FROM receipt_items",null)){assertTrue(c.moveToFirst());assertEquals("Broccoli",c.getString(0));assertEquals("0.644",c.getString(1));assertEquals(1,c.getInt(2));assertEquals("",c.getString(3));}assertEquals(6,db.getReadableDatabase().getVersion());
  }
  @Test public void weightedOverviewShowsExactReceiptPricesAndDiscount()throws Exception{
   ReceiptDraft d=broken(COLUMNS);files.purchase(d.id);CatalogRepository.Offer offer=new CatalogRepository(db).products("Broccoli","").get(0).offers.get(0);
@@ -75,7 +75,7 @@ public class WeightedLidlReceiptTest {
    String key=d.id+":"+offer.barcode;
    for(String tab:new String[]{"Producten","Vergelijken"}){
     home.get().findViewById(android.R.id.content).findViewWithTag("nav:"+tab).performClick();View root=home.get().findViewById(android.R.id.content);
-    assertEquals("€ 1,48",((TextView)root.findViewWithTag("originalPrice:"+key)).getText().toString());assertEquals("€ 0,64",((TextView)root.findViewWithTag("paidPrice:"+key)).getText().toString());assertEquals("Korting € 0,84",((TextView)root.findViewWithTag("discount:"+key)).getText().toString());
+    assertEquals("€ 1,48",((TextView)root.findViewWithTag("originalPrice:"+key)).getText().toString());assertEquals("€ 0,64",((TextView)root.findViewWithTag("paidPrice:"+key)).getText().toString());assertNull(root.findViewWithTag("discount:"+key));
     root.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(720,View.MeasureSpec.EXACTLY));root.layout(0,0,360,720);Bitmap image=Bitmap.createBitmap(360,720,Bitmap.Config.ARGB_8888);root.draw(new Canvas(image));File folder=new File("build/receipt-qa");assertTrue(folder.isDirectory()||folder.mkdirs());try(FileOutputStream out=new FileOutputStream(new File(folder,"weighted-"+tab+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();
    }
   }finally{home.pause().stop().destroy();}
@@ -106,3 +106,4 @@ public class WeightedLidlReceiptTest {
   ReceiptDraft d=broken(incomplete());ReceiptDraft.Page page=new ReceiptDraft.Page();page.file=java.util.UUID.randomUUID()+".jpg";d.pages.add(page);files.archive(d);files.checkAutomaticDiscounts();assertTrue(files.automaticCheckMessage().contains("foto ontbreekt"));
  }
 }
+

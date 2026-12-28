@@ -583,12 +583,6 @@ public class MainActivity extends Activity {
     long displayPaid=offer.measured?offer.linePaidCents:offer.cents;
     long displayOriginal=offer.measured?offer.lineOriginalCents:(offer.originalCents==null?offer.cents:offer.originalCents);
     if(offer.measured)label(parent,offer.quantity.replace('.',',')+" "+(offer.quantityUnit.isEmpty()?"eenheid":offer.quantityUnit),13,c.muted);
-    if (offer.hasDiscount()) {
-      TextView badge = text("Aanbieding", 13, c.accent);
-      badge.setTypeface(null, 1);
-      badge.setTag("promotion:" + key);
-      parent.addView(badge);
-    }
     LinearLayout prices = new LinearLayout(this);
     prices.setGravity(Gravity.CENTER_VERTICAL);
     if (offer.hasDiscount()) {
@@ -608,16 +602,6 @@ public class MainActivity extends Activity {
     paid.setPadding(0, dp(5), 0, dp(5));
     prices.addView(paid, new LinearLayout.LayoutParams(0, -2, 1));
     parent.addView(prices, new LinearLayout.LayoutParams(-1, -2));
-    if (offer.hasDiscount()) {
-      long unitDiscount = displayOriginal-displayPaid;
-      String discount = unitDiscount > 0 ? "Korting " + money(unitDiscount) : "Korting op de bon " + money(offer.discountTotalCents);
-      if (unitDiscount > 0 && unitDiscount != offer.discountTotalCents)
-        discount += " per stuk / eenheid · " + money(offer.discountTotalCents) + " op de bon";
-      TextView savings = text(discount, 14, c.accent);
-      savings.setTag("discount:" + key);
-      savings.setPadding(0, 0, 0, dp(5));
-      parent.addView(savings);
-    }
     if(offer.measured&&!offer.quantityUnit.isEmpty())label(parent,money(offer.cents)+" per "+offer.quantityUnit,13,c.muted);
   }
 
@@ -799,3 +783,4 @@ public class MainActivity extends Activity {
     Toast.makeText(this, message, Toast.LENGTH_LONG).show();
   }
 }
+

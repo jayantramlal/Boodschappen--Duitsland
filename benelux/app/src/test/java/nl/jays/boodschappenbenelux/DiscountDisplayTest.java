@@ -98,7 +98,7 @@ public class DiscountDisplayTest {
         View root=home.get().findViewById(android.R.id.content);
         TextView original=root.findViewWithTag("originalPrice:"+key),paid=root.findViewWithTag("paidPrice:"+key),discount=root.findViewWithTag("discount:"+key);
         assertNotNull(original);assertEquals("OriginalPriceView",original.getClass().getSimpleName());assertEquals("€ 0,99",original.getText().toString());
-        assertEquals("€ 0,64",paid.getText().toString());assertEquals("Korting € 0,35",discount.getText().toString());assertNotNull(root.findViewWithTag("promotion:"+key));
+        assertEquals("€ 0,64",paid.getText().toString());assertNull(discount);assertNull(root.findViewWithTag("promotion:"+key));
         root.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(720,View.MeasureSpec.EXACTLY));root.layout(0,0,360,720);
         Bitmap image=Bitmap.createBitmap(360,720,Bitmap.Config.ARGB_8888);root.draw(new Canvas(image));File folder=new File("build/receipt-qa");assertTrue(folder.isDirectory()||folder.mkdirs());
         try(FileOutputStream out=new FileOutputStream(new File(folder,"discount-"+tab+".png"))){image.compress(Bitmap.CompressFormat.PNG,100,out);}image.recycle();
@@ -112,3 +112,4 @@ public class DiscountDisplayTest {
     try{db.correctPurchaseLineOriginalPrice(coupon.id,l.id,99);fail();}catch(IllegalArgumentException expected){}
   }
 }
+

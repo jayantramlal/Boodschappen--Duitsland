@@ -69,37 +69,10 @@ public class SavedReceiptCorrectionTest {
     assertEquals(2,count("purchases"));assertEquals(3,count("prices"));assertEquals("/photo.jpg",db.productImage("123"));
     assertEquals(119,files.purchase(other.id).total());
   }
-  @Test public void savedTypePopupConfirmsBeforeWritingAndUpdatesHome() throws Exception {
-    ReceiptDraft d=saveWrongBroccoli();
-    ActivityController<MainActivity> home=Robolectric.buildActivity(MainActivity.class).setup();
-    try{
-      View content=home.get().findViewById(android.R.id.content);
-      assertNotNull(content.findViewWithTag("nav:Bonnen"));
-      home.pause().stop();
-      android.content.Intent intent=new android.content.Intent(app,ReceiptActivity.class).putExtra("purchaseId",d.id);
-      ActivityController<ReceiptActivity> review=Robolectric.buildActivity(ReceiptActivity.class,intent).setup();
-      try{
-        View type=review.get().findViewById(android.R.id.content).findViewWithTag("savedType:"+d.lines.get(0).id);
-        assertNotNull(type);type.performClick();
-        AlertDialog choices=ShadowAlertDialog.getLatestAlertDialog();
-        choices.getListView().performItemClick(choices.getListView().getChildAt(0),0,0);
-        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-        assertEquals(-64,files.purchase(d.id).total());
-        AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();
-        assertEquals("Bonregel corrigeren?",Shadows.shadowOf(confirm).getTitle().toString());
-        confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-        Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
-        assertEquals(64,files.purchase(d.id).total());
-      }finally{review.pause().stop().destroy();}
-      home.restart().start().resume().visible();
-      android.widget.EditText search=home.get().findViewById(android.R.id.content).findViewWithTag("catalogSearch");
-      search.setText("Broccoli");
-      assertEquals(1,new CatalogRepository(db).products("Broccoli","").size());
-      for(String tab:new String[]{"Producten","Vergelijken"}){
-        home.get().findViewById(android.R.id.content).findViewWithTag("nav:"+tab).performClick();
-        assertTrue("Corrected product must be visible in "+tab,hasText(home.get().findViewById(android.R.id.content),"Broccoli"));
-      }
-    }finally{home.pause().stop().destroy();}
+  @Test public void savedReceiptHasNoTypeSelector() throws Exception {
+    ReceiptDraft d=saveWrongBroccoli();db.correctPurchaseLineType(d.id,d.lines.get(0).id,ReceiptParser.PRODUCT);
+    ActivityController<ReceiptActivity> review=Robolectric.buildActivity(ReceiptActivity.class,new android.content.Intent(app,ReceiptActivity.class).putExtra("purchaseId",d.id)).setup();
+    try{View root=review.get().findViewById(android.R.id.content);assertNull(root.findViewWithTag("savedType:"+d.lines.get(0).id));assertTrue(hasText(root,"Productnaam"));assertNotNull(root.findViewWithTag("savedDiscount:"+d.lines.get(0).id));}finally{review.pause().stop().destroy();}
   }
   @Test public void invalidTypeOrUnknownLineChangesNothing() throws Exception {
     ReceiptDraft d=saveWrongBroccoli();
@@ -113,3 +86,4 @@ public class SavedReceiptCorrectionTest {
     return false;
   }
 }
+
