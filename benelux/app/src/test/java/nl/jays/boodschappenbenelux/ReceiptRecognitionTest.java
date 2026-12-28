@@ -49,4 +49,7 @@ public class ReceiptRecognitionTest {
  @Test public void unnamedDiscountOnNextPhotoStillBelongsToAdjacentItem(){
   ReceiptParser.Document doc=ReceiptParser.document(ReceiptParser.mergePages(Arrays.asList("Broccoli 1,48","Korting -0,84\nTotaal 0,64")));assertEquals(1,doc.lines.size());assertEquals(84,doc.lines.get(0).discountCents);assertTrue(ReceiptRecognition.valid(doc,64));
  }
+ @Test public void anUnassignedNegativeLineCannotPretendToBeALinkedProductDiscount(){
+  ReceiptParser.Document doc=ReceiptParser.document("Broccoli 1,48\nOnbekende omschrijving -0,84\nTotaal 0,64");assertEquals(64,doc.lines.stream().mapToLong(ReceiptParser.Line::net).sum());assertFalse(ReceiptRecognition.valid(doc,64));
+ }
 }

@@ -33,7 +33,7 @@ final class ReceiptRecognition {
     }
     static boolean valid(ReceiptParser.Document doc,Integer expected){
         if(expected==null||doc.totalCents==null||!expected.equals(doc.totalCents))return false;
-        boolean product=false;long sum=0;for(ReceiptParser.Line l:doc.lines){sum+=l.net();product|=ReceiptParser.PRODUCT.equals(l.type);}
+        boolean product=false;long sum=0;for(ReceiptParser.Line l:doc.lines){if(!ReceiptParser.PRODUCT.equals(l.type))return false;sum+=l.net();product=true;}
         return product&&sum==expected;
     }
     private static String signature(ReceiptParser.Document d){
