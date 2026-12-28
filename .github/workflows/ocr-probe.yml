@@ -1,0 +1,22 @@
+name: Bouw lokale OCR-praktijktest
+on:
+  push:
+    branches: [diagnose/receipt-ocr-20261228]
+    paths: ['benelux/app/src/debug/**', '.github/workflows/ocr-probe.yml']
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: {distribution: temurin, java-version: '17'}
+      - uses: gradle/actions/setup-gradle@v4
+        with: {gradle-version: '8.9', cache-read-only: false}
+      - run: cd benelux && gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OCR-Praktijktest
+          path: benelux/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 3
