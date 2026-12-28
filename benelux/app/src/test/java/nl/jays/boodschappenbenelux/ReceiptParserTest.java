@@ -27,4 +27,12 @@ public class ReceiptParserTest {
 
  @Test public void editedReturnedPfandKeepsNegativeSign(){ReceiptParser.Line l=new ReceiptParser.Line("Leergut",-25);l.type=ReceiptParser.DEPOSIT;l.setQuantityAndUnit("2",25);assertEquals(-50,l.net());}
 
+
+ @Test public void loyaltyNameDoesNotTurnPositiveBroccoliIntoDiscount(){ReceiptParser.Line l=ReceiptParser.parse("Lidl Plus Broccoli 0,64").get(0);assertEquals(ReceiptParser.PRODUCT,l.type);assertEquals(64,l.net());assertTrue(l.uncertain);}
+ @Test public void barePositiveLoyaltyLabelNeedsReviewButKeepsPositiveSign(){ReceiptParser.Line l=ReceiptParser.parse("Lidl Plus 0,64").get(0);assertEquals(ReceiptParser.PRODUCT,l.type);assertEquals(64,l.cents);}
+ @Test public void realNegativeLoyaltyDiscountStillReducesProduct(){List<ReceiptParser.Line> l=ReceiptParser.parse("Broccoli 0,99\nLidl Plus -0,35");assertEquals(1,l.size());assertEquals(64,l.get(0).net());}
+ @Test public void splitDiscountLabelStillClassifiesNegativeCoupon(){ReceiptParser.Line l=ReceiptParser.parse("Coupon\n0,50-").get(0);assertEquals(ReceiptParser.DISCOUNT,l.type);assertEquals(-50,l.net());}
+ @Test public void splitDepositLabelKeepsDepositType(){assertEquals(ReceiptParser.DEPOSIT,ReceiptParser.parse("PFAND\n0,25").get(0).type);}
+ @Test public void discountSubstringInsideProductNameDoesNotChangeType(){ReceiptParser.Line l=ReceiptParser.parse("Rabattkaese 1,29").get(0);assertEquals(ReceiptParser.PRODUCT,l.type);assertEquals(129,l.net());}
+ @Test public void couponDoesNotAttachDiscountToPreviousDeposit(){List<ReceiptParser.Line> l=ReceiptParser.parse("PFAND 0,25\nRabatt -0,10");assertEquals(2,l.size());assertEquals(0,l.get(0).discountCents);assertEquals(ReceiptParser.DISCOUNT,l.get(1).type);}
 }

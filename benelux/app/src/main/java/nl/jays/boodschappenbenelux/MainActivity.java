@@ -324,6 +324,11 @@ public class MainActivity extends Activity {
       }
       List<CatalogRepository.Product> products = catalog.products(query, shop);
       if (products.isEmpty()) {
+        if(query.isEmpty()&&shop.isEmpty()&&!catalog.receipts("",null).isEmpty()){
+          empty("Bonnen opgeslagen, nog geen producten", "Open je bon en controleer het regeltype. Alleen regels van het type Product verschijnen hier.");
+          addButton(body,"Bonnen controleren",()->navigate("Bonnen"));
+          return;
+        }
         empty(
             query.isEmpty() ? "Je producten beginnen bij een bon" : "Geen producten gevonden",
             query.isEmpty()

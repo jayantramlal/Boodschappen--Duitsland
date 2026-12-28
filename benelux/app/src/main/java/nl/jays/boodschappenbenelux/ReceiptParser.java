@@ -79,15 +79,21 @@ final class ReceiptParser {
             Integer cents=money(amount.group(1)+amount.group(2));if(cents==null)continue;
             if(label.isEmpty()&&!pending.isEmpty()){label=pending;pending="";}
             if(label.length()<2||!label.matches(".*[\\p{L}].*"))continue;
-            boolean deposit=lower.contains("pfand")||lower.contains("statiegeld")||lower.contains("leergut");
-            boolean discount=lower.matches(".*(rabatt|korting|coupon|gutschein|preisvorteil|aktionsvorteil|nachlass|lidl plus).*?");
-            if(discount&&cents<0&&!deposit&&previous!=null&&!lower.matches(".*(coupon|gutschein|gesamt|einkauf).*")){
+            // Classify the resolved label, including names with the price on the next line.
+            String kindLabel=normalized(label);
+            boolean deposit=kindLabel.matches(".*\\b(pfand|statiegeld|leergut)\\b.*");
+            boolean explicitDiscount=kindLabel.matches(".*\\b(rabatt|korting|coupon|gutschein|preisvorteil|aktionsvorteil|nachlass)\\b.*");
+            // A loyalty programme name alone is not proof of a negative amount.
+            boolean loyaltyDiscount=cents<0&&kindLabel.matches("lidl plus(?:\\s+.*)?");
+            boolean discount=explicitDiscount||loyaltyDiscount;
+            if(discount&&cents<0&&!deposit&&previous!=null&&previous.type.equals(PRODUCT)&&!kindLabel.matches(".*\\b(coupon|gutschein|gesamt|einkauf)\\b.*")){
                 if((long)previous.discountCents-cents<=Math.max(0,previous.cents)){previous.discountCents-=cents;pending="";continue;}
             }
             Line item=new Line(label,cents);
             if(deposit)item.type=DEPOSIT;
             else if(cents<0)item.type=discount?DISCOUNT:RETURN;
             else if(discount){item.type=DISCOUNT;item.cents=-cents;item.flag("Teken van korting controleren");}
+            else if(kindLabel.contains("lidl plus"))item.flag("Product of korting? Controleer het regeltype");
             quantity=QUANTITY.matcher(label);
             if(quantity.find()){
                 try{item.quantity=new BigDecimal(quantity.group(1).replace(',','.')).stripTrailingZeros().toPlainString();

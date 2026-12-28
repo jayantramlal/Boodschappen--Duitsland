@@ -21,7 +21,7 @@ final class ReceiptFiles {
     ReceiptDraft load() throws Exception {if(!active().getBaseFile().exists()&&!new File(root,"draft.json.bak").exists())return null;return ReceiptDraft.from(new JSONObject(new String(active().readFully(),"UTF-8")));}
     void save(ReceiptDraft d) throws Exception {write(active(),d.json().toString());}
     void archive(ReceiptDraft d) throws Exception {write(new AtomicFile(new File(folder(d),"receipt.json")),d.json().toString());}
-    ReceiptDraft purchase(String id)throws Exception{if(!id.matches("[a-fA-F0-9-]{36}"))throw new IOException("Ongeldige bon");return ReceiptDraft.from(new JSONObject(new String(new AtomicFile(new File(new File(root,id),"receipt.json")).readFully(),"UTF-8")));}
+    ReceiptDraft purchase(String id)throws Exception{if(!id.matches("[a-fA-F0-9-]{36}"))throw new IOException("Ongeldige bon");ReceiptDraft draft=ReceiptDraft.from(new JSONObject(new String(new AtomicFile(new File(new File(root,id),"receipt.json")).readFully(),"UTF-8")));try(Store db=new Store(context)){db.readPurchase(draft);}return draft;}
     void clear(){active().delete();}
     void discard(ReceiptDraft d){clear();File directory=new File(root,d.id);if(d.id.matches("[a-fA-F0-9-]{36}")){File[] all=directory.listFiles();if(all!=null)for(File f:all)if(f.isFile())f.delete();directory.delete();}}
 

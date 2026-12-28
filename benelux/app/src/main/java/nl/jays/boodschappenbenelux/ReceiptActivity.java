@@ -107,6 +107,10 @@ public class ReceiptActivity extends Activity {
         boolean quality=false;for(ReceiptDraft.Page p:draft.pages)quality|=p.qualityWarning;
         if(quality)note("Foto mogelijk onscherp of slecht belicht. Controleer de regels of maak een nieuwe foto.");
         section("Producten");
+        if(readOnly){
+            boolean hasProduct=false;for(ReceiptParser.Line l:draft.lines)if(ReceiptParser.PRODUCT.equals(l.type))hasProduct=true;
+            if(!hasProduct&&!draft.lines.isEmpty())note("Deze bon bevat geen regels van het type Product. Tik op het regeltype als een product bijvoorbeeld als korting is opgeslagen.");
+        }
         if(draft.lines.isEmpty())note("Nog geen producten. Scan een bon of voeg een regel toe.");
         for(ReceiptParser.Line l:new ArrayList<>(draft.lines))renderLine(l);
         if(!readOnly&&!busy)addButton("+ Product toevoegen",()->{draft.lines.add(new ReceiptParser.Line("",0));persist();render();body.getChildAt(body.getChildCount()-2).requestFocus();});
@@ -130,6 +134,9 @@ public class ReceiptActivity extends Activity {
         LinearLayout row=new LinearLayout(this);row.setOrientation(1);row.setPadding(dp(8),dp(8),dp(8),dp(10));row.setBackground(shape(colors.card));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.bottomMargin=dp(10);body.addView(row,rp);
         LinearLayout top=new LinearLayout(this);top.setGravity(Gravity.CENTER_VERTICAL);
         TextView label=text(typeLabel(l.type),13,colors.muted);label.setPadding(dp(4),0,0,0);top.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        if(readOnly){
+            label.setText(typeLabel(l.type)+" · Wijzigen");label.setMinHeight(dp(48));label.setGravity(Gravity.CENTER_VERTICAL);label.setTextColor(colors.accent);label.setContentDescription("Regeltype wijzigen: "+l.label);label.setTag("savedType:"+l.id);label.setOnClickListener(v->chooseSavedType(l));
+        }
         if(!readOnly){Button remove=button("×",()->{draft.removed.add(l.id);draft.lines.remove(l);persist();acknowledged=false;render();},false);remove.setContentDescription("Verwijder "+l.label);top.addView(remove,new LinearLayout.LayoutParams(dp(48),dp(48)));label.setOnClickListener(v->chooseType(l));}
         row.addView(top);
         EditText name=field(row,"Productnaam",l.label,false);name.setTag("name:"+l.id);changed(name,()->{l.label=name.getText().toString();l.edited=true;});
@@ -148,6 +155,20 @@ public class ReceiptActivity extends Activity {
         if(!readOnly){TextView link=text(l.barcode.isEmpty()?"Product koppelen (optioneel)":"Gekoppeld: "+l.barcode,13,colors.accent);link.setMinHeight(dp(48));link.setGravity(Gravity.CENTER_VERTICAL);link.setPadding(dp(4),0,0,0);row.addView(link);link.setOnClickListener(v->linkProduct(l));}
     }
     private String typeLabel(String t){return t.equals(ReceiptParser.DEPOSIT)?"Statiegeld / Pfand":t.equals(ReceiptParser.DISCOUNT)?"Korting":t.equals(ReceiptParser.RETURN)?"Retour":"Product";}
+    private void chooseSavedType(ReceiptParser.Line line){
+        String[] types={ReceiptParser.PRODUCT,ReceiptParser.DEPOSIT,ReceiptParser.DISCOUNT,ReceiptParser.RETURN};
+        new AlertDialog.Builder(this).setTitle("Soort regel: "+line.label)
+            .setItems(new String[]{"Product","Statiegeld / Pfand","Korting","Retour"},(dialog,index)->{
+                String next=types[index];if(next.equals(line.type))return;
+                int corrected=(index>=2?-1:1)*Math.abs(line.cents);
+                new AlertDialog.Builder(this).setTitle("Bonregel corrigeren?")
+                    .setMessage(line.label+" wordt "+typeLabel(next)+".\nRegelbedrag: "+euro(corrected)+"\nDe bon en productprijzen worden bijgewerkt.")
+                    .setNegativeButton("Annuleren",null).setPositiveButton("Wijziging opslaan",(confirm,which)->{
+                        try{db.correctPurchaseLineType(draft.id,line.id,next);db.readPurchase(draft);render();toast("Bonregel en productprijzen bijgewerkt");}
+                        catch(Exception e){toast("Wijziging niet opgeslagen. Je bon blijft bewaard.");}
+                    }).show();
+            }).setNegativeButton("Annuleren",null).show();
+    }
     private void chooseType(ReceiptParser.Line l){
         String[] types={ReceiptParser.PRODUCT,ReceiptParser.DEPOSIT,ReceiptParser.DISCOUNT,ReceiptParser.RETURN};
         new AlertDialog.Builder(this).setTitle("Soort regel").setItems(new String[]{"Product","Statiegeld / Pfand","Korting","Retour"},(d,i)->{l.edited=true;l.type=types[i];l.cents=(i>=2?-1:1)*Math.abs(l.cents);l.discountCents=0;l.discountText=null;persist();acknowledged=false;render();}).show();
