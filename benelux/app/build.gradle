@@ -20,7 +20,10 @@ android {
             keyPassword signing.getProperty('RELEASE_KEY_PASSWORD', '')
         }
     }
-    testOptions { unitTests.includeAndroidResources = true }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all { testLogging { exceptionFormat 'full' } }
+    }
     buildTypes {
         release {
             minifyEnabled false

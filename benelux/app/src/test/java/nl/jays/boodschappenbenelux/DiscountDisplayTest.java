@@ -85,9 +85,10 @@ public class DiscountDisplayTest {
     ActivityController<ReceiptActivity> review=Robolectric.buildActivity(ReceiptActivity.class,new Intent(app,ReceiptActivity.class).putExtra("purchaseId",d.id)).setup();
     try{
       review.get().findViewById(android.R.id.content).findViewWithTag("savedDiscount:"+d.lines.get(0).id).performClick();
+      Shadows.shadowOf(Looper.getMainLooper()).idle();
       AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();EditText input=dialog.findViewById(android.R.id.content).findViewWithTag("originalPriceInput");assertTrue(input.isEnabled());input.setText("0,99");
       assertEquals("Korting op deze regel: € 0,35",((TextView)dialog.findViewById(android.R.id.content).findViewWithTag("discountPreview")).getText().toString());
-      dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();assertEquals(35,offer("Broccoli").discountTotalCents);
+      dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();assertEquals("Korting na opslaan; melding: "+org.robolectric.shadows.ShadowToast.getTextOfLatestToast(),35,offer("Broccoli").discountTotalCents);
     }finally{review.pause().stop().destroy();}
     ActivityController<MainActivity> home=Robolectric.buildActivity(MainActivity.class).setup();
     try{
