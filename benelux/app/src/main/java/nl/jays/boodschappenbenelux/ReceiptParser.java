@@ -8,7 +8,7 @@ import java.util.regex.*;
 /** Conservative receipt parser. Recognition is always a proposal, never a database write. */
 final class ReceiptParser {
     static final String PRODUCT="PRODUCT", DISCOUNT="DISCOUNT", DEPOSIT="DEPOSIT", RETURN="RETURN";
-    private static final Pattern MONEY=Pattern.compile("(?i)(-?\\d{1,6}[,.]\\d{2})(-?)\\s*(?:EUR|€)?\\s*(?:[A-D*])?\\s*$");
+    private static final Pattern MONEY=Pattern.compile("(?i)(-?\\d{1,6}[,.]\\d{2})(-?)\\s*(?:(?:EUR|€)\\s*[A-D*]?|[A-D*]\\s*(?:EUR|€)?)?\\s*$");
     private static final Pattern QUANTITY=Pattern.compile("(?i)(\\d{1,4}(?:[,.]\\d{1,3})?)\\s*(?:stk\\.?|st\\.?|kg|l)?\\s*[x×*]\\s*(\\d{1,5}[,.]\\d{2})");
     static final class Line {
         String id=UUID.randomUUID().toString(),label,barcode="",quantity="1",quantityUnit="",type=PRODUCT;
@@ -44,16 +44,32 @@ final class ReceiptParser {
     static Document document(String raw){
         Document d=new Document();d.raw=raw;d.shop=shop(raw);d.date=date(raw);
         String pending="";Line previous=null,computedWeightPrice=null;
+        boolean waitingTotal=false,itemsFinished=false;
+        Set<Integer> paymentTotals=new HashSet<>();
         ArrayList<DiscountProposal> unlinked=new ArrayList<>();
         ArrayList<PercentProposal> percentages=new ArrayList<>();
         for(String s:raw.split("\\r?\\n")){
             String line=s.trim().replace('−','-').replaceAll("\\s+"," ");if(line.isEmpty())continue;
             line=line.replaceAll("(?i)\\blid[li1|\\]]\\s*p[l1i|}]us\\b","Lidl Plus");
+            line=line.replaceFirst("(?i)^(totaal|total|summe|gesamtsumme)(?=\\d)","$1 ");
+            line=line.replaceFirst("(?i)^(totaal|total|summe|gesamtsumme)\\s+o(?=[,.]\\d{2}\\b)","$1 0");
+            if(waitingTotal&&line.matches("(?i)EUR|€"))continue;
+            if(waitingTotal)line=line.replaceFirst("(?i)^(?:EUR|€)\\s*","");
+            if(waitingTotal)line=line.replaceFirst("(?i)^o(?=[,.]\\d{2}\\b)","0");
+            line=line.replaceFirst("(?i)^[ABCDP]\\s+(?=\\d+[,.]\\d+\\s*(?:kg|g|ml|l)\\s*[x×*])","");
             String lower=line.toLowerCase(Locale.ROOT);
             String compact=lower.replaceAll("[\\s.]", "");
-            if(compact.startsWith("kaartbetaling")||compact.startsWith("bankpas")||compact.startsWith("kopiekaarthouder")){pending="";previous=null;continue;}
+            if(compact.startsWith("kaartbetaling")||compact.startsWith("bankpas")||compact.startsWith("kopiekaarthouder")){
+                Matcher payment=MONEY.matcher(line);
+                if(!compact.startsWith("kopiekaarthouder")&&payment.find()){Integer v=money(payment.group(1)+payment.group(2));if(v!=null&&v>=0)paymentTotals.add(v);}
+                itemsFinished=true;waitingTotal=false;pending="";previous=null;continue;
+            }
 
             if(lower.matches("^(omschrijving|beschreibung|eur|€)$"))continue;
+            if(waitingTotal){
+                Matcher separate=MONEY.matcher(line);waitingTotal=false;
+                if(separate.find()&&separate.start()==0){Integer v=money(separate.group(1)+separate.group(2));if(v!=null&&v>=0){d.totalCents=v;pending="";continue;}}
+            }
             if(lower.contains("ersparnis")||lower.contains("sie sparen")||lower.contains("besparing")||lower.contains("bespaard")) { pending="";previous=null;continue; }
             if(lower.matches("^(?:aantal\\b|bankpas\\b|kopie kaarthouder|terminal\\b|aid\\b|kaart\\b|volgnr|kaartbetaling|geen cvm|leesmethode|betaling gelukt|bedr[. ]).*")) {pending="";previous=null;continue;}
             if(lower.matches("^[a-d]?\\s*(?:7|9|19|21)\\s+\\d+[,.]\\d{2}\\s+\\d+[,.]\\d{2}(?:\\s+\\d+[,.]\\d{2})?.*")) {pending="";continue;}
@@ -61,7 +77,12 @@ final class ReceiptParser {
             boolean has=amount.find();
             if(lower.matches("^(?:gesamt(?:betrag)?|gesamtsumme|summe|total|totaal|te betalen|zu zahlen|endbetrag|betrag eur)\\b.*")&&!lower.contains("erspar")){
                 if(has){Integer v=money(amount.group(1)+amount.group(2));if(v!=null&&v>=0)d.totalCents=v;}
-                pending="";previous=null;continue;
+                waitingTotal=!has;itemsFinished=true;pending="";previous=null;continue;
+            }
+            if(itemsFinished){
+                if(!isDiscountLabel(lower))continue;
+                long current=0;for(Line l:d.lines)current+=l.net();
+                if((d.totalCents!=null&&current==d.totalCents)||(paymentTotals.size()==1&&paymentTotals.contains((int)current)))continue;
             }
             // Tax/payment/account numbers must never be offered as groceries.
             if(lower.matches("^(?:zwischen\\s*summe|subtotal|subtotaal|netto|brutto|mwst|ust|steuer|btw|bar(?:zahlung)?|gegeben|rückgeld|ruckgeld|wechselgeld|ec[- ]|kartenzahlung|visa|mastercard|girocard|pin\\b|zahlung|bezahlt|gezahlt|debit|karte|betaling|cash|saldo|ersparnis|sie sparen|datum|uhrzeit|kasse|kassa|bon[- ]?nr|beleg|transaktion|tel[.: ]|www\\.|https?://|\\d{5}\\s+).*")){
@@ -188,6 +209,7 @@ final class ReceiptParser {
             int reduction=BigDecimal.valueOf(target.cents).multiply(entry.getValue().iterator().next()).divide(new BigDecimal("100"),0,RoundingMode.HALF_UP).intValueExact();
             attachDiscount(target,reduction);
         }
+        if(d.totalCents==null&&paymentTotals.size()==1){long sum=0;for(Line l:d.lines)sum+=l.net();Integer paid=paymentTotals.iterator().next();if(sum==paid)d.totalCents=paid;}
         if(d.date.isEmpty())d.warnings.add("Aankoopdatum invullen");
         if(d.shop.isEmpty())d.warnings.add("Winkel invullen");
         if(d.totalCents==null)d.warnings.add("Bontotaal niet herkend");
@@ -294,3 +316,4 @@ final class ReceiptParser {
         }StringBuilder result=new StringBuilder();for(String line:merged){if(result.length()>0)result.append('\n');result.append(line);}return result.toString();
     }
 }
+

@@ -181,8 +181,30 @@ public class ReceiptActivity extends Activity {
                         catch(Exception e){toast(e.getMessage()==null?"Bon niet gewijzigd. Probeer opnieuw.":e.getMessage());}
                     }).show();
                 });
-            }catch(Exception e){String message=e.getMessage()==null?"De bonfoto kon niet opnieuw worden gelezen. Er is niets gewijzigd.":e.getMessage();MAIN.post(()->{if(isFinishing()||isDestroyed())return;busy=false;render();new AlertDialog.Builder(this).setTitle("Bon niet gewijzigd").setMessage(message).setPositiveButton("Sluiten",null).show();});}
+            }catch(Exception e){
+                String message=e.getMessage()==null?"De bonfoto kon niet opnieuw worden gelezen. Er is niets gewijzigd.":e.getMessage();
+                String report=e instanceof ReceiptRecognition.Failure?((ReceiptRecognition.Failure)e).report:null;
+                MAIN.post(()->{if(isFinishing()||isDestroyed())return;busy=false;render();AlertDialog.Builder error=new AlertDialog.Builder(this).setTitle("Bon niet gewijzigd").setMessage(message).setPositiveButton("Sluiten",null);
+                    if(report!=null)error.setNeutralButton("Herkenningsdetails",(dialog,which)->showRecognitionReport(report));error.show();});
+            }
         });
+    }
+    private void showRecognitionReport(String report){
+        String version="";try{version=getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
+        final String full="Boodschappen Duitsland "+version+"\n"+report;
+        new AlertDialog.Builder(this).setTitle("Herkenningsdetails").setMessage(full).setPositiveButton("Sluiten",null).setNeutralButton("Kopiëren",(dialog,which)->{
+            android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);
+            if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Bonherkenning",full));toast("Herkenningsdetails gekopieerd");}
+        }).show();
+    }
+    private void shareOriginalPhoto(ReceiptDraft.Page page){
+        try{
+            File directory=new File(getCacheDir(),"receipt-camera");if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException();
+            File copy=File.createTempFile("originele-bon-",".jpg",directory);
+            try(InputStream in=new FileInputStream(files.page(draft,page));OutputStream out=new FileOutputStream(copy)){byte[] buffer=new byte[8192];int n;while((n=in.read(buffer))!=-1)out.write(buffer,0,n);}
+            Uri uri=FileProvider.getUriForFile(this,getPackageName()+".receiptfiles",copy);
+            Intent send=new Intent(Intent.ACTION_SEND).setType("image/jpeg").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);send.setClipData(ClipData.newUri(getContentResolver(),"Originele bon",uri));startActivity(Intent.createChooser(send,"Originele bonfoto delen"));
+        }catch(Exception e){toast("Bonfoto kon niet worden gedeeld");}
     }
     private void chooseSavedOriginalPrice(ReceiptParser.Line line){
         if(busy)return;
@@ -315,6 +337,7 @@ public class ReceiptActivity extends Activity {
         BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=2;Bitmap b=BitmapFactory.decodeFile(files.page(draft,p).getAbsolutePath(),o);if(b==null){toast("Bonfoto niet beschikbaar");return;}image.setImageBitmap(b);
         ScrollView scroll=new ScrollView(this);scroll.addView(image);
         AlertDialog.Builder builder=new AlertDialog.Builder(this).setTitle("Bon · "+(index+1)+" / "+draft.pages.size()).setView(scroll).setPositiveButton(index+1<draft.pages.size()?"Volgende":"Sluiten",(d,w)->{if(index+1<draft.pages.size())viewPage(index+1);});
+        if(readOnly)builder.setNegativeButton("Foto delen",(d,w)->shareOriginalPhoto(p));
         if(index>0)builder.setNeutralButton("Vorige",(d,w)->viewPage(index-1));
         if(!readOnly&&!busy)builder.setNegativeButton("Foto verwijderen",(d,w)->new AlertDialog.Builder(this).setTitle("Foto verwijderen?").setMessage("De herkende regels blijven staan en zijn apart te wijzigen.").setNegativeButton("Behouden",null).setPositiveButton("Verwijderen",(x,y)->{draft.pages.remove(index);persist();render();}).show());
         AlertDialog dialog=builder.create();dialog.setOnDismissListener(d->b.recycle());dialog.show();

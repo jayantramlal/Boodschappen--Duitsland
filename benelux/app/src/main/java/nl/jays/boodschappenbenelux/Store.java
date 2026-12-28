@@ -6,7 +6,7 @@ import android.database.sqlite.*;
 import java.util.*;
 
 final class Store extends SQLiteOpenHelper {
-    static final int AUTO_DISCOUNT_VERSION=6;
+    static final int AUTO_DISCOUNT_VERSION=7;
     Store(Context c) { super(c, "benelux.db", null, 6); }
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE products(barcode TEXT PRIMARY KEY,name TEXT NOT NULL,size TEXT DEFAULT '',image_url TEXT DEFAULT '')");

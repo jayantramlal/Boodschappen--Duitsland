@@ -52,13 +52,13 @@ final class ReceiptFiles {
         if(draft.pages.isEmpty())throw new IOException("De originele bonfoto ontbreekt");
         com.google.mlkit.vision.text.TextRecognizer recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
         try{
-            ArrayList<String> parts=new ArrayList<>();
+            ArrayList<String> parts=new ArrayList<>(),blocks=new ArrayList<>();
             for(ReceiptDraft.Page p:draft.pages){
                 File image=page(draft,p);if(!image.isFile())throw new IOException("De originele bonfoto ontbreekt");
                 com.google.mlkit.vision.text.Text text=com.google.android.gms.tasks.Tasks.await(recognizer.process(com.google.mlkit.vision.common.InputImage.fromFilePath(context,Uri.fromFile(image))),45,java.util.concurrent.TimeUnit.SECONDS);
-                parts.add(ReceiptActivity.orderedText(text));
+                parts.add(ReceiptActivity.orderedText(text));blocks.add(text.getText());
             }
-            return ReceiptParser.mergePages(parts);
+            return ReceiptRecognition.select(ReceiptParser.money(draft.totalText),Arrays.asList(ReceiptParser.mergePages(parts),ReceiptParser.mergePages(blocks)));
         }finally{recognizer.close();}
     }
     void clear(){active().delete();}
@@ -101,3 +101,4 @@ final class ReceiptFiles {
     static String fingerprint(String raw)throws Exception{return hex(MessageDigest.getInstance("SHA-256").digest(ReceiptParser.normalized(raw).getBytes("UTF-8")));}
     private static String hex(byte[] a){StringBuilder s=new StringBuilder();for(byte b:a)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
 }
+
