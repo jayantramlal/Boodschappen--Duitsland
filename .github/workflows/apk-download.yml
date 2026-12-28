@@ -1,4 +1,4 @@
-name: APK 2.0.7 rechtstreeks downloaden
+name: APK 2.0.8 rechtstreeks downloaden
 on:
   push:
     branches: [editie-2]
@@ -14,27 +14,28 @@ jobs:
       - name: Geteste APK ophalen
         uses: actions/download-artifact@v4
         with:
-          name: Boodschappen-BeNeLux-Duitsland-2.0.7
-          run-id: 52380853657
+          name: Boodschappen-BeNeLux-Duitsland-2.0.8
+          run-id: 52406815951
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: downloaded
       - name: Exact geteste APK controleren
         shell: bash
         run: |
           set -euo pipefail
-          cp downloaded/outputs/apk/release/app-release.apk Boodschappen-Duitsland-2.0.7.apk
-          echo '392d61f60ef4d0565674b4645b1c90b970426c0eb1b96ce24e8d59de3b6f072c  Boodschappen-Duitsland-2.0.7.apk' | sha256sum --check
+          cp downloaded/outputs/apk/release/app-release.apk Boodschappen-Duitsland-2.0.8.apk
+          echo '5b1db9cc9ec574f74d3b09b4c0ae039a7482b88871a84a252a745499e2c03637  Boodschappen-Duitsland-2.0.8.apk' | sha256sum --check
       - name: Vaste APK-download publiceren
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          zip -9 Boodschappen-Duitsland-2.0.7.zip Boodschappen-Duitsland-2.0.7.apk
-          unzip -t Boodschappen-Duitsland-2.0.7.zip
-          gh release create v2.0.7-download Boodschappen-Duitsland-2.0.7.apk Boodschappen-Duitsland-2.0.7.zip \
+          zip -9 Boodschappen-Duitsland-2.0.8.zip Boodschappen-Duitsland-2.0.8.apk
+          unzip -t Boodschappen-Duitsland-2.0.8.zip
+          gh release create v2.0.8-download Boodschappen-Duitsland-2.0.8.apk Boodschappen-Duitsland-2.0.8.zip \
             --repo jayantramlal/Boodschappen--Duitsland \
-            --target 2d77b36e77ee4e8dfe4495f2f65e39c96cf6e2ff \
+            --target b87e0d97f3d20bf435f68fd947248b7279c6e037 \
             --prerelease --latest=false \
-            --title 'Boodschappen Duitsland 2.0.7 - APK download' \
-            --notes 'Dezelfde ondertekende APK als de geslaagde build met 150 automatische tests en Android-controle van automatische kortingkoppeling en fotoherstel met controle. Download het APK-bestand onder Assets en installeer als update over je bestaande versie.'
+            --title 'Boodschappen Duitsland 2.0.8 - APK download' \
+            --notes 'Dezelfde ondertekende APK als de geslaagde build met 155 automatische tests, inclusief 8 producten met 5 kortingen in beide overzichten; geen keuzemenu voor regeltypes. Download het APK-bestand onder Assets en installeer als update over je bestaande versie.'
+
