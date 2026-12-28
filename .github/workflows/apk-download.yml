@@ -1,4 +1,4 @@
-name: APK 2.0.1 rechtstreeks downloaden
+name: APK 2.0.2 rechtstreeks downloaden
 on:
   push:
     branches: [editie-2]
@@ -14,25 +14,25 @@ jobs:
       - name: Geteste APK ophalen
         uses: actions/download-artifact@v4
         with:
-          name: Boodschappen-BeNeLux-Duitsland-2.0.1
-          run-id: 52296308378
+          name: Boodschappen-BeNeLux-Duitsland-2.0.2
+          run-id: 52308815100
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: downloaded
       - name: Exact geteste APK controleren
         shell: bash
         run: |
           set -euo pipefail
-          cp downloaded/outputs/apk/release/app-release.apk Boodschappen-Duitsland-2.0.1.apk
-          echo '3f254c63dcebfd720637885b2db81208c75384ac1663c463f098d0aa4cc679fd  Boodschappen-Duitsland-2.0.1.apk' | sha256sum --check
+          cp downloaded/outputs/apk/release/app-release.apk Boodschappen-Duitsland-2.0.2.apk
+          echo '2f3a9849e4912d9676d71e88c51c0656dd85b1de97ba16268f9e30feb050d1dd  Boodschappen-Duitsland-2.0.2.apk' | sha256sum --check
       - name: Vaste APK-download publiceren
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          gh release create v2.0.1-download Boodschappen-Duitsland-2.0.1.apk \
+          gh release create v2.0.2-download Boodschappen-Duitsland-2.0.2.apk \
             --repo jayantramlal/Boodschappen--Duitsland \
-            --target 1d57aff37a6aa5af11dd7abe3a68f77d3d04dc2e \
+            --target 06251f67a64aa9c8751ba9f7e2c8be8c8593432d \
             --prerelease --latest=false \
-            --title 'Boodschappen Duitsland 2.0.1 - APK download' \
-            --notes 'Dezelfde ondertekende APK als de geslaagde build met 73 automatische tests. Download het APK-bestand onder Assets en installeer als update over 2.0.0.'
+            --title 'Boodschappen Duitsland 2.0.2 - APK download' \
+            --notes 'Dezelfde ondertekende APK als de geslaagde build met 85 automatische tests. Download het APK-bestand onder Assets en installeer als update over je bestaande versie.'
