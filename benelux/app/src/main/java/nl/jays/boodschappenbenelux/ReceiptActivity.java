@@ -163,7 +163,7 @@ public class ReceiptActivity extends Activity {
         LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(16),dp(8),dp(16),dp(8));
         TextView paid=text("Betaald op deze bonregel: "+euro(line.net())+" · Aantal: "+line.quantity,15,colors.ink);box.addView(paid);
         TextView help=text("Vul de oorspronkelijke prijs per stuk / eenheid in. Het verschil met de betaalde prijs wordt de korting.",14,colors.muted);box.addView(help);
-        EditText original=field(box,"Oorspronkelijke stukprijs €",number(line.unitCents),true);original.setTag("originalPriceInput");
+        EditText original=field(box,"Oorspronkelijke stukprijs €",number(line.unitCents),true);original.setTag("originalPriceInput");original.setEnabled(true);
         TextView preview=text("",16,colors.accent);preview.setTag("discountPreview");box.addView(preview);
         Runnable update=()->{
             Integer unit=ReceiptParser.money(original.getText().toString());
