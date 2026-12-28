@@ -36,16 +36,7 @@ final class ReceiptFiles {
                     ArrayList<File> images=new ArrayList<>();
                     for(ReceiptDraft.Page p:draft.pages){File image=page(draft,p);if(image.isFile())images.add(image);}
                     if(images.size()!=draft.pages.size()||images.isEmpty()){missing++;continue;}
-                    com.google.mlkit.vision.text.TextRecognizer recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
-                    try{
-                        ArrayList<String> parts=new ArrayList<>();
-                        for(File image:images){
-                            com.google.mlkit.vision.text.Text text=com.google.android.gms.tasks.Tasks.await(recognizer.process(com.google.mlkit.vision.common.InputImage.fromFilePath(context,Uri.fromFile(image))),45,java.util.concurrent.TimeUnit.SECONDS);
-                            parts.add(ReceiptActivity.orderedText(text));
-                        }
-                        if(parts.isEmpty())missing++;
-                        else if(!db.repairReceiptFromRecognizedText(id,ReceiptParser.mergePages(parts)))unmatched++;
-                    }finally{recognizer.close();}
+                    if(!db.repairReceiptFromRecognizedText(id,recognizePhoto(draft))&&db.needsPhotoRepair(id))unmatched++;
                 }
             }
             checked++;
@@ -55,6 +46,20 @@ final class ReceiptFiles {
         else if(unmatched>0)automaticCheckMessage="De bon is opnieuw gelezen, maar de herkende producten sluiten niet aan op het opgeslagen totaal. Open de bon om de gegevens te controleren.";
         else automaticCheckMessage="";
         return checked;
+    }
+    /** Reads the actual saved photo, shared by automatic repair and explicit review. */
+    String recognizePhoto(ReceiptDraft draft)throws Exception{
+        if(draft.pages.isEmpty())throw new IOException("De originele bonfoto ontbreekt");
+        com.google.mlkit.vision.text.TextRecognizer recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
+        try{
+            ArrayList<String> parts=new ArrayList<>();
+            for(ReceiptDraft.Page p:draft.pages){
+                File image=page(draft,p);if(!image.isFile())throw new IOException("De originele bonfoto ontbreekt");
+                com.google.mlkit.vision.text.Text text=com.google.android.gms.tasks.Tasks.await(recognizer.process(com.google.mlkit.vision.common.InputImage.fromFilePath(context,Uri.fromFile(image))),45,java.util.concurrent.TimeUnit.SECONDS);
+                parts.add(ReceiptActivity.orderedText(text));
+            }
+            return ReceiptParser.mergePages(parts);
+        }finally{recognizer.close();}
     }
     void clear(){active().delete();}
     void discard(ReceiptDraft d){clear();File directory=new File(root,d.id);if(d.id.matches("[a-fA-F0-9-]{36}")){File[] all=directory.listFiles();if(all!=null)for(File f:all)if(f.isFile())f.delete();directory.delete();}}

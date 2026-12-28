@@ -6,7 +6,7 @@ import android.database.sqlite.*;
 import java.util.*;
 
 final class Store extends SQLiteOpenHelper {
-    static final int AUTO_DISCOUNT_VERSION=4;
+    static final int AUTO_DISCOUNT_VERSION=5;
     Store(Context c) { super(c, "benelux.db", null, 5); }
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE products(barcode TEXT PRIMARY KEY,name TEXT NOT NULL,size TEXT DEFAULT '',image_url TEXT DEFAULT '')");
@@ -89,7 +89,7 @@ final class Store extends SQLiteOpenHelper {
             for(ReceiptParser.Line l:draft.lines){
                 String barcode=l.barcode.trim();
                 if(l.type.equals(ReceiptParser.PRODUCT)&&barcode.isEmpty())barcode="receipt-product:"+UUID.nameUUIDFromBytes(ReceiptParser.normalized(l.label).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                ContentValues v=new ContentValues();v.put("receipt_id",draft.id);v.put("line_id",l.id);v.put("label",l.label.trim());v.put("quantity",l.quantity);v.put("quantity_unit",l.quantityUnit);v.put("unit_cents",l.unitCents);v.put("line_cents",l.cents);v.put("discount_cents",l.discountCents);v.put("type",l.type);v.put("barcode",barcode);v.put("discount_manual",l.edited?1:0);d.insertOrThrow("receipt_items",null,v);
+                ContentValues v=new ContentValues();v.put("receipt_id",draft.id);v.put("line_id",l.id);v.put("label",l.label.trim());v.put("quantity",l.quantity);v.put("quantity_unit",l.quantityUnit);v.put("unit_cents",l.unitCents);v.put("line_cents",l.cents);v.put("discount_cents",l.discountCents);v.put("type",l.type);v.put("barcode",barcode);v.put("discount_manual",l.manualKind);d.insertOrThrow("receipt_items",null,v);
                 if(l.type.equals(ReceiptParser.PRODUCT)){
                     ContentValues product=new ContentValues();product.put("barcode",barcode);product.put("name",l.label.trim());product.put("size","");product.put("image_url","");
                     // Never replace an existing product's name, size, image, or shopping list relation.
@@ -118,10 +118,10 @@ final class Store extends SQLiteOpenHelper {
         Map<String,ReceiptParser.Line> original=new HashMap<>();
         for(ReceiptParser.Line l:draft.lines)original.put(l.id,l);
         ArrayList<ReceiptParser.Line> rows=new ArrayList<>();
-        try(Cursor c=d.rawQuery("SELECT line_id,label,quantity,unit_cents,line_cents,discount_cents,type,barcode,quantity_unit FROM receipt_items WHERE receipt_id=? ORDER BY rowid",new String[]{draft.id})){
+        try(Cursor c=d.rawQuery("SELECT line_id,label,quantity,unit_cents,line_cents,discount_cents,type,barcode,quantity_unit,discount_manual FROM receipt_items WHERE receipt_id=? ORDER BY rowid",new String[]{draft.id})){
             while(c.moveToNext()){
                 ReceiptParser.Line l=new ReceiptParser.Line(c.getString(1),c.getInt(4));
-                l.id=c.getString(0);l.quantity=c.getString(2);l.unitCents=c.getInt(3);l.discountCents=c.getInt(5);l.type=c.getString(6);l.barcode=c.isNull(7)?"":c.getString(7);l.quantityUnit=c.getString(8);
+                l.id=c.getString(0);l.quantity=c.getString(2);l.unitCents=c.getInt(3);l.discountCents=c.getInt(5);l.type=c.getString(6);l.barcode=c.isNull(7)?"":c.getString(7);l.quantityUnit=c.getString(8);l.manualKind=c.getInt(9);
                 ReceiptParser.Line old=original.get(l.id);
                 if(old!=null&&old.type.equals(l.type)&&old.cents==l.cents){l.uncertain=old.uncertain;l.reason=old.reason;l.edited=old.edited;}
                 else l.edited=true;
@@ -136,15 +136,16 @@ final class Store extends SQLiteOpenHelper {
         if(!Arrays.asList(ReceiptParser.PRODUCT,ReceiptParser.DISCOUNT,ReceiptParser.DEPOSIT,ReceiptParser.RETURN).contains(nextType))throw new IllegalArgumentException("Ongeldig regeltype");
         SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
-            String label,barcode,oldType;int cents;
-            try(Cursor c=d.rawQuery("SELECT label,barcode,type,line_cents FROM receipt_items WHERE receipt_id=? AND line_id=?",new String[]{receiptId,lineId})){
+            String label,barcode,oldType;int cents,oldManual;
+            try(Cursor c=d.rawQuery("SELECT label,barcode,type,line_cents,discount_manual FROM receipt_items WHERE receipt_id=? AND line_id=?",new String[]{receiptId,lineId})){
                 if(!c.moveToFirst())throw new IllegalArgumentException("Bonregel niet gevonden");
-                label=c.getString(0);barcode=c.isNull(1)?"":c.getString(1);oldType=c.getString(2);cents=c.getInt(3);
+                label=c.getString(0);barcode=c.isNull(1)?"":c.getString(1);oldType=c.getString(2);cents=c.getInt(3);oldManual=c.getInt(4);
             }
             if(oldType.equals(nextType)){d.setTransactionSuccessful();return;}
             if(ReceiptParser.PRODUCT.equals(nextType)&&barcode.isEmpty())barcode="receipt-product:"+UUID.nameUUIDFromBytes(ReceiptParser.normalized(label).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            ContentValues row=new ContentValues();row.put("type",nextType);row.put("line_cents",(ReceiptParser.DISCOUNT.equals(nextType)||ReceiptParser.RETURN.equals(nextType)?-1:1)*Math.abs(cents));row.put("discount_cents",0);row.put("barcode",barcode);row.put("discount_manual",1);
+            ContentValues row=new ContentValues();row.put("type",nextType);row.put("line_cents",(ReceiptParser.DISCOUNT.equals(nextType)||ReceiptParser.RETURN.equals(nextType)?-1:1)*Math.abs(cents));row.put("discount_cents",0);row.put("barcode",barcode);row.put("discount_manual",oldManual==1?1:2);
             d.update("receipt_items",row,"receipt_id=? AND line_id=?",new String[]{receiptId,lineId});
+            ContentValues pending=new ContentValues();pending.put("discount_scan_version",0);d.update("purchases",pending,"id=?",new String[]{receiptId});
             rebuildPurchasePrices(d,receiptId);
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
@@ -177,37 +178,15 @@ final class Store extends SQLiteOpenHelper {
         try(Cursor c=d.rawQuery("SELECT discount_scan_version FROM purchases WHERE id=?",new String[]{archive.id})){
             if(!c.moveToFirst()||c.getInt(0)>=AUTO_DISCOUNT_VERSION)return;
         }
-        ReceiptParser.Document parsed=ReceiptParser.document(archive.raw);
-        Map<String,ReceiptParser.Line> candidates=new HashMap<>();Set<String> ambiguous=new HashSet<>();
-        for(ReceiptParser.Line l:parsed.lines)if(ReceiptParser.PRODUCT.equals(l.type)){
-            String key=ReceiptParser.normalized(l.label);
-            if(candidates.containsKey(key))ambiguous.add(key);else candidates.put(key,l);
-        }
-        Map<String,ReceiptParser.Line> original=new HashMap<>();for(ReceiptParser.Line l:archive.lines)original.put(l.id,l);
         d.beginTransaction();
         try{
-            boolean changed=restoreMisclassifiedReceipt(d,archive.id,parsed);
-            try(Cursor c=d.rawQuery("SELECT line_id,label,quantity,line_cents,discount_cents,discount_manual,type FROM receipt_items WHERE receipt_id=?",new String[]{archive.id})){
-                while(c.moveToNext()){
-                    if(!ReceiptParser.PRODUCT.equals(c.getString(6))||c.getInt(5)!=0||c.getInt(4)!=0)continue;
-                    String key=ReceiptParser.normalized(c.getString(1));ReceiptParser.Line inferred=candidates.get(key),old=original.get(c.getString(0));
-                    if(inferred==null||ambiguous.contains(key)||inferred.discountCents<=0)continue;
-                    // A legacy user may already have removed a discount before override markers existed.
-                    if(old!=null&&(old.edited||old.discountCents>0))continue;
-                    if(new java.math.BigDecimal(c.getString(2)).compareTo(new java.math.BigDecimal(inferred.quantity))!=0||inferred.net()!=c.getLong(3))continue;
-                    ContentValues row=new ContentValues();row.put("line_cents",inferred.cents);row.put("unit_cents",inferred.unitCents);row.put("discount_cents",inferred.discountCents);row.put("quantity_unit",inferred.quantityUnit);
-                    d.update("receipt_items",row,"receipt_id=? AND line_id=?",new String[]{archive.id,c.getString(0)});changed=true;
-                }
-            }
+            boolean changed=reconcileRecognizedReceipt(d,archive.id,ReceiptParser.document(archive.raw),false);
             if(changed)rebuildPurchasePrices(d,archive.id);
-            if(!needsPhotoRepair(archive.id)){
-                ContentValues checked=new ContentValues();checked.put("discount_scan_version",AUTO_DISCOUNT_VERSION);d.update("purchases",checked,"id=?",new String[]{archive.id});
-            }
+            if(!needsPhotoRepair(archive.id))markChecked(d,archive.id);
             d.setTransactionSuccessful();
         }finally{d.endTransaction();}
     }
 
-    /** A check marker never makes an internally inconsistent receipt valid. */
     List<String> automaticReceiptChecks(){
         List<String> ids=new ArrayList<>();
         try(Cursor c=getReadableDatabase().rawQuery("SELECT id,discount_scan_version FROM purchases",null)){
@@ -217,29 +196,72 @@ final class Store extends SQLiteOpenHelper {
     }
 
     boolean needsPhotoRepair(String id){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT p.total_cents,p.calculated_cents,p.discount_scan_version,r.type,r.line_cents,r.discount_cents,r.discount_manual,(SELECT COUNT(*) FROM receipt_items WHERE receipt_id=p.id) FROM purchases p JOIN receipt_items r ON r.receipt_id=p.id WHERE p.id=?",new String[]{id})){
-            return c.moveToFirst()&&!c.isNull(0)&&c.getLong(0)>0&&c.getLong(1)<0&&ReceiptParser.DISCOUNT.equals(c.getString(3))&&c.getLong(4)==-c.getLong(0)&&c.getInt(5)==0&&c.getInt(6)==0&&c.getInt(7)==1;
+        String sql="SELECT p.total_cents,p.calculated_cents,p.discount_scan_version,EXISTS(SELECT 1 FROM receipt_items r WHERE r.receipt_id=p.id AND (r.discount_manual=0 OR (r.discount_manual=2 AND r.type='PRODUCT')) AND r.discount_cents=0),EXISTS(SELECT 1 FROM receipt_items r WHERE r.receipt_id=p.id AND r.type='PRODUCT') FROM purchases p WHERE p.id=?";
+        try(Cursor c=getReadableDatabase().rawQuery(sql,new String[]{id})){
+            return c.moveToFirst()&&!c.isNull(0)&&c.getLong(0)>=0&&c.getInt(3)!=0&&(c.getInt(2)<AUTO_DISCOUNT_VERSION||c.getInt(4)==0||c.getLong(0)!=c.getLong(1));
         }
     }
-    private boolean restoreMisclassifiedReceipt(SQLiteDatabase d,String id,ReceiptParser.Document parsed){
-        if(!needsPhotoRepair(id)||parsed.lines.size()!=1||parsed.totalCents==null)return false;
-        ReceiptParser.Line inferred=parsed.lines.get(0);
-        if(!ReceiptParser.PRODUCT.equals(inferred.type)||inferred.discountCents<=0||inferred.net()!=parsed.totalCents)return false;
-        String lineId,label;long receiptTotal;
-        try(Cursor c=d.rawQuery("SELECT r.line_id,r.label,p.total_cents FROM receipt_items r JOIN purchases p ON p.id=r.receipt_id WHERE p.id=?",new String[]{id})){
-            if(!c.moveToFirst())return false;lineId=c.getString(0);label=c.getString(1);receiptTotal=c.getLong(2);
+    private List<ReceiptReconciliation.Row> reconciliationRows(SQLiteDatabase d,String id){
+        List<ReceiptReconciliation.Row> rows=new ArrayList<>();
+        try(Cursor c=d.rawQuery("SELECT line_id,label,type,quantity,quantity_unit,unit_cents,line_cents,discount_cents,barcode,discount_manual FROM receipt_items WHERE receipt_id=? ORDER BY rowid",new String[]{id})){
+            while(c.moveToNext()){
+                ReceiptParser.Line l=new ReceiptParser.Line(c.getString(1),c.getInt(6));l.id=c.getString(0);l.type=c.getString(2);l.quantity=c.getString(3);l.quantityUnit=c.getString(4);l.unitCents=c.getInt(5);l.discountCents=c.getInt(7);l.barcode=c.isNull(8)?"":c.getString(8);
+                rows.add(new ReceiptReconciliation.Row(l,c.getInt(9)));
+            }
         }
-        if(inferred.net()!=receiptTotal||!ReceiptParser.normalized(label).equals(ReceiptParser.normalized(inferred.label)))return false;
-        String barcode="receipt-product:"+UUID.nameUUIDFromBytes(ReceiptParser.normalized(label).getBytes(java.nio.charset.StandardCharsets.UTF_8));
-        ContentValues row=new ContentValues();row.put("type",ReceiptParser.PRODUCT);row.put("barcode",barcode);row.put("quantity",inferred.quantity);row.put("quantity_unit",inferred.quantityUnit);row.put("unit_cents",inferred.unitCents);row.put("line_cents",inferred.cents);row.put("discount_cents",inferred.discountCents);row.put("discount_manual",0);
-        d.update("receipt_items",row,"receipt_id=? AND line_id=?",new String[]{id,lineId});return true;
+        return rows;
+    }
+    private void markChecked(SQLiteDatabase d,String id){ContentValues v=new ContentValues();v.put("discount_scan_version",AUTO_DISCOUNT_VERSION);d.update("purchases",v,"id=?",new String[]{id});}
+    private ContentValues recognizedValues(ReceiptParser.Line l,String barcode){
+        ContentValues row=new ContentValues();row.put("label",l.label);row.put("type",l.type);row.put("barcode",barcode);row.put("quantity",l.quantity);row.put("quantity_unit",l.quantityUnit);row.put("unit_cents",l.unitCents);row.put("line_cents",l.cents);row.put("discount_cents",l.discountCents);return row;
+    }
+    private String receiptBarcode(ReceiptParser.Line l){return ReceiptParser.PRODUCT.equals(l.type)?"receipt-product:"+UUID.nameUUIDFromBytes(ReceiptParser.normalized(l.label).getBytes(java.nio.charset.StandardCharsets.UTF_8)):"";}
+    private boolean reconcileRecognizedReceipt(SQLiteDatabase d,String id,ReceiptParser.Document parsed,boolean fromPhoto){
+        long total;
+        try(Cursor c=d.rawQuery("SELECT total_cents FROM purchases WHERE id=?",new String[]{id})){if(!c.moveToFirst()||c.isNull(0))return false;total=c.getLong(0);}
+        ReceiptReconciliation.Plan plan=ReceiptReconciliation.plan(total,reconciliationRows(d,id),parsed);
+        if(plan==null)return false;
+        for(ReceiptReconciliation.Change change:plan.changes){
+            String barcode=change.stored.line.barcode;if(barcode.isEmpty())barcode=receiptBarcode(change.recognized);
+            d.update("receipt_items",recognizedValues(change.recognized,barcode),"receipt_id=? AND line_id=?",new String[]{id,change.stored.line.id});
+        }
+        for(ReceiptReconciliation.Row row:plan.removed)d.delete("receipt_items","receipt_id=? AND line_id=?",new String[]{id,row.line.id});
+        if(fromPhoto||plan.changed())markChecked(d,id);
+        return plan.changed();
     }
     boolean repairReceiptFromRecognizedText(String id,String raw){
+        if(!needsPhotoRepair(id))return false;
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            boolean changed=reconcileRecognizedReceipt(d,id,ReceiptParser.document(raw),true);
+            if(changed)rebuildPurchasePrices(d,id);
+            d.setTransactionSuccessful();return changed;
+        }finally{d.endTransaction();}
+    }
+
+    /** Fingerprint for rejecting a review that became stale while OCR was running. */
+    String purchaseState(String id){
+        StringBuilder s=new StringBuilder();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT total_cents,calculated_cents FROM purchases WHERE id=?",new String[]{id})){if(c.moveToFirst())s.append(c.getString(0)).append(':').append(c.getString(1));}
+        for(ReceiptReconciliation.Row r:reconciliationRows(getReadableDatabase(),id)){ReceiptParser.Line l=r.line;s.append('|').append(l.id).append(':').append(l.label).append(':').append(l.type).append(':').append(l.quantity).append(':').append(l.quantityUnit).append(':').append(l.unitCents).append(':').append(l.cents).append(':').append(l.discountCents).append(':').append(r.manual);}
+        return s.toString();
+    }
+    /** Explicitly accepted photo review; keeps the same receipt, images and other purchases. */
+    void acceptRecognizedReceipt(String id,String raw,String expectedState){
         ReceiptParser.Document parsed=ReceiptParser.document(raw);SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
         try{
-            boolean repaired=restoreMisclassifiedReceipt(d,id,parsed);
-            if(repaired){rebuildPurchasePrices(d,id);ContentValues checked=new ContentValues();checked.put("discount_scan_version",AUTO_DISCOUNT_VERSION);d.update("purchases",checked,"id=?",new String[]{id});}
-            d.setTransactionSuccessful();return repaired;
+            if(!purchaseState(id).equals(expectedState))throw new IllegalStateException("De bon is ondertussen gewijzigd. Lees de bon opnieuw.");
+            long total=0;boolean product=false;for(ReceiptParser.Line l:parsed.lines){total+=l.net();product|=ReceiptParser.PRODUCT.equals(l.type);}
+            if(!product||parsed.totalCents==null||total!=parsed.totalCents)throw new IllegalArgumentException("Herkende regels sluiten niet aan op het bontotaal");
+            try(Cursor c=d.rawQuery("SELECT total_cents FROM purchases WHERE id=?",new String[]{id})){if(!c.moveToFirst()||c.isNull(0)||c.getLong(0)!=total)throw new IllegalArgumentException("Het herkende totaal wijkt af van de opgeslagen bon");}
+            Map<String,ReceiptParser.Line> old=new HashMap<>();Set<String> duplicates=new HashSet<>();
+            for(ReceiptReconciliation.Row row:reconciliationRows(d,id)){String key=ReceiptParser.normalized(row.line.label);if(old.put(key,row.line)!=null)duplicates.add(key);}
+            d.delete("receipt_items","receipt_id=?",new String[]{id});
+            Set<String> reused=new HashSet<>();
+            for(ReceiptParser.Line l:parsed.lines){String key=ReceiptParser.normalized(l.label);ReceiptParser.Line prior=duplicates.contains(key)||!reused.add(key)?null:old.get(key);String barcode=prior==null||prior.barcode.isEmpty()?receiptBarcode(l):prior.barcode;
+                ContentValues row=recognizedValues(l,barcode);row.put("receipt_id",id);row.put("line_id",prior==null?UUID.randomUUID().toString():prior.id);row.put("discount_manual",0);d.insertOrThrow("receipt_items",null,row);
+            }
+            rebuildPurchasePrices(d,id);markChecked(d,id);d.setTransactionSuccessful();
         }finally{d.endTransaction();}
     }
 

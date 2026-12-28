@@ -12,7 +12,7 @@ final class ReceiptParser {
     private static final Pattern QUANTITY=Pattern.compile("(?i)(\\d{1,4}(?:[,.]\\d{1,3})?)\\s*(?:stk\\.?|st\\.?|kg|l)?\\s*[x×*]\\s*(\\d{1,5}[,.]\\d{2})");
     static final class Line {
         String id=UUID.randomUUID().toString(),label,barcode="",quantity="1",quantityUnit="",type=PRODUCT;
-        int cents,unitCents,discountCents;
+        int cents,unitCents,discountCents,manualKind;
         boolean uncertain,edited;
         String reason="",unitText=null,discountText=null;
         Line(String label,int cents){this.label=label;this.cents=cents;this.unitCents=Math.abs(cents);}
@@ -201,7 +201,7 @@ final class ReceiptParser {
         final String label;final Line nearby;final BigDecimal rate;
         PercentProposal(String label,Line nearby,BigDecimal rate){this.label=label;this.nearby=nearby;this.rate=rate;}
     }
-    private static boolean isDiscountLabel(String label){
+    static boolean isDiscountLabel(String label){
         return label.matches(".*\\b([\\p{L}]*rabatt|[\\p{L}]*korting|coupon|gutschein|preisvorteil|aktionsvorteil|nachlass|discount)\\b.*");
     }
     private static String discountProductName(String label){

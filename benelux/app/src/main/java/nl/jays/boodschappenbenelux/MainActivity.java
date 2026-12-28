@@ -346,7 +346,7 @@ public class MainActivity extends Activity {
       if (products.isEmpty()) {
         if(query.isEmpty()&&shop.isEmpty()&&!catalog.receipts("",null).isEmpty()){
           if(checkingDiscounts){empty("Bon wordt opnieuw gelezen", "Producten, gewichten en kortingen worden automatisch gecontroleerd. De resultaten verschijnen hier zodra dit klaar is.");return;}
-          empty("Bonnen opgeslagen, nog geen producten", discountCheckMessage.isEmpty()?"De opgeslagen bonnen bevatten nog geen herkende producten. Open je bon om de gegevens te controleren.":discountCheckMessage);
+          empty("Bonnen opgeslagen, nog geen producten", discountCheckMessage.isEmpty()?"De opgeslagen bonnen bevatten nog geen herkende producten. Open je bon en kies Bon opnieuw herkennen om producten en kortingen samen uit de originele foto te halen.":discountCheckMessage);
           addButton(body,"Bonnen controleren",()->navigate("Bonnen"));
           try { label(body,"Versie "+getPackageManager().getPackageInfo(getPackageName(),0).versionName,12,c.muted); } catch(Exception ignored){}
           return;
