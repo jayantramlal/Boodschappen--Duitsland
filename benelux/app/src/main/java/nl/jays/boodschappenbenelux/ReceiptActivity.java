@@ -141,7 +141,10 @@ public class ReceiptActivity extends Activity {
         row.addView(top);
         EditText name=field(row,"Productnaam",l.label,false);name.setTag("name:"+l.id);changed(name,()->{l.label=name.getText().toString();l.edited=true;});
         LinearLayout values=new LinearLayout(this);values.setOrientation(0);values.setGravity(Gravity.BOTTOM);row.addView(values);
-        EditText quantity=field(values,"Aantal",l.quantity,true),unit=field(values,"Oorspronkelijke stukprijs €",l.unitText==null?number(l.unitCents):l.unitText,true),discount=field(values,"Korting op regel €",l.discountText==null?number(l.discountCents):l.discountText,true);
+        boolean measured=l.quantityUnit.matches("kg|g|l|ml");
+        String quantityLabel=measured?"Hoeveelheid ("+l.quantityUnit+")":"Aantal";
+        String originalLabel=measured?"Oorspronkelijke prijs per "+l.quantityUnit+" €":"Oorspronkelijke stukprijs €";
+        EditText quantity=field(values,quantityLabel,l.quantity,true),unit=field(values,originalLabel,l.unitText==null?number(l.unitCents):l.unitText,true),discount=field(values,"Korting op regel €",l.discountText==null?number(l.discountCents):l.discountText,true);
         quantity.setTag("quantity:"+l.id);unit.setTag("unit:"+l.id);discount.setTag("discount:"+l.id);
         TextView net=text("Regel: "+euro(l.net()),15,colors.ink);net.setPadding(dp(4),dp(5),0,0);row.addView(net);rowTotals.put(l.id,net);
         Runnable amounts=()->{
@@ -163,7 +166,7 @@ public class ReceiptActivity extends Activity {
         LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(16),dp(8),dp(16),dp(8));
         TextView paid=text("Betaald op deze bonregel: "+euro(line.net())+" · Aantal: "+line.quantity,15,colors.ink);box.addView(paid);
         TextView help=text("Vul de oorspronkelijke prijs per stuk / eenheid in. Het verschil met de betaalde prijs wordt de korting.",14,colors.muted);box.addView(help);
-        EditText original=field(box,"Oorspronkelijke stukprijs €",number(line.unitCents),true);original.setTag("originalPriceInput");original.setEnabled(true);
+        EditText original=field(box,line.quantityUnit.matches("kg|g|l|ml")?"Oorspronkelijke prijs per "+line.quantityUnit+" €":"Oorspronkelijke stukprijs €",number(line.unitCents),true);original.setTag("originalPriceInput");original.setEnabled(true);
         TextView preview=text("",16,colors.accent);preview.setTag("discountPreview");box.addView(preview);
         Runnable update=()->{
             Integer unit=ReceiptParser.money(original.getText().toString());

@@ -68,6 +68,8 @@ public class WeightedLidlReceiptTest {
  @Test public void weightedOverviewShowsExactReceiptPricesAndDiscount()throws Exception{
   ReceiptDraft d=broken(COLUMNS);files.purchase(d.id);CatalogRepository.Offer offer=new CatalogRepository(db).products("Broccoli","").get(0).offers.get(0);
   assertTrue(offer.measured);assertEquals(148,offer.lineOriginalCents);assertEquals(64,offer.linePaidCents);assertEquals(99,offer.cents);assertEquals("kg",offer.quantityUnit);
+  ActivityController<ReceiptActivity> review=Robolectric.buildActivity(ReceiptActivity.class,new android.content.Intent(app,ReceiptActivity.class).putExtra("purchaseId",d.id)).setup();
+  try{View root=review.get().findViewById(android.R.id.content);EditText quantity=root.findViewWithTag("quantity:"+d.lines.get(0).id),unit=root.findViewWithTag("unit:"+d.lines.get(0).id);assertEquals("Hoeveelheid (kg)",quantity.getContentDescription().toString());assertEquals("Oorspronkelijke prijs per kg €",unit.getContentDescription().toString());assertEquals("2.30",unit.getText().toString());}finally{review.pause().stop().destroy();}
   ActivityController<MainActivity> home=Robolectric.buildActivity(MainActivity.class).setup();
   try{
    String key=d.id+":"+offer.barcode;
