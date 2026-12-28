@@ -70,6 +70,7 @@ public class MainActivity extends Activity {
     if (body != null) populate();
     if (!checkingDiscounts && !discountChecks.isShutdown()) {
       checkingDiscounts = true;
+      if(body!=null)populate();
       Context app = getApplicationContext();
       discountChecks.execute(() -> {
         int checked = 0;
@@ -78,7 +79,7 @@ public class MainActivity extends Activity {
         final boolean refresh = checked > 0;
         runOnUiThread(() -> {
           checkingDiscounts = false;
-          if (refresh && !isDestroyed() && !isFinishing() && body != null) populate();
+          if (!isDestroyed() && !isFinishing() && body != null) populate();
         });
       });
     }
@@ -342,6 +343,7 @@ public class MainActivity extends Activity {
       List<CatalogRepository.Product> products = catalog.products(query, shop);
       if (products.isEmpty()) {
         if(query.isEmpty()&&shop.isEmpty()&&!catalog.receipts("",null).isEmpty()){
+          if(checkingDiscounts){empty("Bon wordt opnieuw gelezen", "Producten, gewichten en kortingen worden automatisch gecontroleerd. De resultaten verschijnen hier zodra dit klaar is.");return;}
           empty("Bonnen opgeslagen, nog geen producten", "Open je bon en controleer het regeltype. Alleen regels van het type Product verschijnen hier.");
           addButton(body,"Bonnen controleren",()->navigate("Bonnen"));
           return;
