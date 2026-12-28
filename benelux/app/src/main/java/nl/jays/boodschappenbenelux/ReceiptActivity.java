@@ -140,7 +140,7 @@ public class ReceiptActivity extends Activity {
         if(!readOnly){Button remove=button("×",()->{draft.removed.add(l.id);draft.lines.remove(l);persist();acknowledged=false;render();},false);remove.setContentDescription("Verwijder "+l.label);top.addView(remove,new LinearLayout.LayoutParams(dp(48),dp(48)));label.setOnClickListener(v->chooseType(l));}
         row.addView(top);
         EditText name=field(row,"Productnaam",l.label,false);name.setTag("name:"+l.id);changed(name,()->{l.label=name.getText().toString();l.edited=true;});
-        LinearLayout values=new LinearLayout(this);values.setOrientation(0);row.addView(values);
+        LinearLayout values=new LinearLayout(this);values.setOrientation(0);values.setGravity(Gravity.BOTTOM);row.addView(values);
         EditText quantity=field(values,"Aantal",l.quantity,true),unit=field(values,"Oorspronkelijke stukprijs €",l.unitText==null?number(l.unitCents):l.unitText,true),discount=field(values,"Korting op regel €",l.discountText==null?number(l.discountCents):l.discountText,true);
         quantity.setTag("quantity:"+l.id);unit.setTag("unit:"+l.id);discount.setTag("discount:"+l.id);
         TextView net=text("Regel: "+euro(l.net()),15,colors.ink);net.setPadding(dp(4),dp(5),0,0);row.addView(net);rowTotals.put(l.id,net);
