@@ -44,6 +44,8 @@ final class ReceiptParser {
     static Document document(String raw){
         Document d=new Document();d.raw=raw;d.shop=shop(raw);d.date=date(raw);
         String pending="";Line previous=null;
+        ArrayList<DiscountProposal> unlinked=new ArrayList<>();
+        ArrayList<PercentProposal> percentages=new ArrayList<>();
         for(String s:raw.split("\\r?\\n")){
             String line=s.trim().replaceAll("\\s+"," ");if(line.isEmpty())continue;
             String lower=line.toLowerCase(Locale.ROOT);
@@ -69,6 +71,16 @@ final class ReceiptParser {
                 }catch(Exception e){previous.flag("Aantal controleren");}
                 continue;
             }
+            if(!has&&isDiscountLabel(lower)){
+                Matcher percent=Pattern.compile("(\\d{1,3}(?:[,.]\\d{1,2})?)\\s*%").matcher(lower);
+                if(percent.find()){
+                    BigDecimal rate=new BigDecimal(percent.group(1).replace(',','.'));
+                    if(rate.signum()>0&&rate.compareTo(new BigDecimal("100"))<=0)
+                        percentages.add(new PercentProposal(lower,previous,rate));
+                    else if(previous!=null)previous.flag("Kortingspercentage controleren");
+                    pending="";continue;
+                }
+            }
             if(!has){
                 // Only a short name directly adjacent to a price may be continued.
                 if(line.matches(".*[\\p{L}].*")&&!line.matches(".*\\d{4,}.*")&&line.length()<65)pending=line;
@@ -79,21 +91,33 @@ final class ReceiptParser {
             Integer cents=money(amount.group(1)+amount.group(2));if(cents==null)continue;
             if(label.isEmpty()&&!pending.isEmpty()){label=pending;pending="";}
             if(label.length()<2||!label.matches(".*[\\p{L}].*"))continue;
-            // Classify the resolved label, including names with the price on the next line.
+            Line inline=inlinePromotion(line);
+            if(inline!=null){d.lines.add(inline);previous=inline;pending="";continue;}
             String kindLabel=normalized(label);
+            if(isOriginalPriceLabel(kindLabel)||isSalePriceLabel(kindLabel)){
+                applyPriceMetadata(previous,kindLabel,cents);pending="";continue;
+            }
+            // Classify the resolved label, including names with the price on the next line.
             boolean deposit=kindLabel.contains("pfand")||kindLabel.contains("statiegeld")||kindLabel.contains("leergut");
-            boolean explicitDiscount=kindLabel.matches(".*\\b([\\p{L}]*rabatt|[\\p{L}]*korting|coupon|gutschein|preisvorteil|aktionsvorteil|nachlass)\\b.*");
-            // A loyalty programme name alone is not proof of a negative amount.
+            boolean explicitDiscount=isDiscountLabel(kindLabel);
             boolean loyaltyDiscount=cents<0&&kindLabel.matches("lidl plus(?:\\s+.*)?");
             boolean discount=explicitDiscount||loyaltyDiscount;
-            if(discount&&cents<0&&!deposit&&previous!=null&&previous.type.equals(PRODUCT)&&!kindLabel.matches(".*(coupon|gutschein|gesamt|einkauf).*")){
-                if((long)previous.discountCents-cents<=Math.max(0,previous.cents)){previous.discountCents-=cents;pending="";continue;}
+            if(discount&&!deposit){
+                int reduction=Math.abs(cents);
+                Line target=discountTarget(d.lines,kindLabel,previous);
+                if(target!=null&&attachDiscount(target,reduction)){
+                    if(cents>0)target.flag("Korting zonder minteken automatisch herkend");
+                    pending="";continue;
+                }
             }
             Line item=new Line(label,cents);
             if(deposit)item.type=DEPOSIT;
-            else if(cents<0)item.type=discount?DISCOUNT:RETURN;
-            else if(discount){item.type=DISCOUNT;item.cents=-cents;item.flag("Teken van korting controleren");}
-            else if(kindLabel.contains("lidl plus"))item.flag("Product of korting? Controleer het regeltype");
+            else if(discount){item.type=DISCOUNT;item.cents=-Math.abs(cents);item.flag("Korting niet eenduidig aan een product gekoppeld");unlinked.add(new DiscountProposal(item,previous,false));}
+            else if(cents<0)item.type=RETURN;
+            else if(kindLabel.contains("lidl plus")){
+                item.flag("Product of korting? Controleer het regeltype");
+                unlinked.add(new DiscountProposal(item,previous,true));
+            }
             quantity=QUANTITY.matcher(label);
             if(quantity.find()){
                 try{item.quantity=new BigDecimal(quantity.group(1).replace(',','.')).stripTrailingZeros().toPlainString();
@@ -118,10 +142,98 @@ final class ReceiptParser {
             if(item.cents==0)item.flag("Prijs controleren");
             d.lines.add(item);previous=item;
         }
+        // Named discounts may be printed at the end of a receipt instead of beside the item.
+        for(DiscountProposal proposal:unlinked){
+            Line target=discountTarget(d.lines,normalized(proposal.row.label),proposal.nearby);
+            if(target==null||target==proposal.row)continue;
+            int reduction=Math.abs(proposal.row.cents);
+            if(proposal.positiveLoyalty){
+                long sum=0;for(Line l:d.lines)sum+=l.net();
+                if(d.totalCents==null||sum-2L*reduction!=d.totalCents)continue;
+            }
+            if(attachDiscount(target,reduction))d.lines.remove(proposal.row);
+        }
+        Map<Line,Set<BigDecimal>> rates=new LinkedHashMap<>();
+        for(PercentProposal proposal:percentages){
+            Line target=discountTarget(d.lines,proposal.label,proposal.nearby);
+            if(target==null)continue;
+            Set<BigDecimal> values=rates.get(target);if(values==null){values=new HashSet<>();rates.put(target,values);}values.add(proposal.rate.stripTrailingZeros());
+        }
+        for(Map.Entry<Line,Set<BigDecimal>> entry:rates.entrySet()){
+            Line target=entry.getKey();
+            // An explicit euro discount takes precedence over a printed percentage description.
+            if(target.discountCents!=0)continue;
+            if(entry.getValue().size()!=1){target.flag("Meerdere kortingspercentages: controleer korting");continue;}
+            int reduction=BigDecimal.valueOf(target.cents).multiply(entry.getValue().iterator().next()).divide(new BigDecimal("100"),0,RoundingMode.HALF_UP).intValueExact();
+            attachDiscount(target,reduction);
+        }
         if(d.date.isEmpty())d.warnings.add("Aankoopdatum invullen");
         if(d.shop.isEmpty())d.warnings.add("Winkel invullen");
         if(d.totalCents==null)d.warnings.add("Bontotaal niet herkend");
         return d;
+    }
+    private static final class DiscountProposal {
+        final Line row,nearby;final boolean positiveLoyalty;
+        DiscountProposal(Line row,Line nearby,boolean positiveLoyalty){this.row=row;this.nearby=nearby;this.positiveLoyalty=positiveLoyalty;}
+    }
+    private static final class PercentProposal {
+        final String label;final Line nearby;final BigDecimal rate;
+        PercentProposal(String label,Line nearby,BigDecimal rate){this.label=label;this.nearby=nearby;this.rate=rate;}
+    }
+    private static boolean isDiscountLabel(String label){
+        return label.matches(".*\\b([\\p{L}]*rabatt|[\\p{L}]*korting|coupon|gutschein|preisvorteil|aktionsvorteil|nachlass|discount)\\b.*");
+    }
+    private static String discountProductName(String label){
+        return normalized(label).replaceAll("\\d+(?:[,.]\\d+)?\\s*%", " ")
+            .replaceAll("\\b(?:[\\p{L}]*rabatt|[\\p{L}]*korting|coupon|gutschein|preisvorteil|aktionsvorteil|nachlass|discount|lidl\\s+plus|voor|op|auf|voorraad|artikel)\\b", " ")
+            .replaceAll("[^\\p{L}\\p{N}]+", " ").trim().replaceAll("\\s+", " ");
+    }
+    private static Line discountTarget(List<Line> rows,String label,Line nearby){
+        if(label.matches(".*(gesamt|einkauf|aankoop|kassakorting|totaal|totale korting|bestelling|bestell|winkelmand|basket).*"))return null;
+        String name=discountProductName(label);
+        if(!name.isEmpty()){
+            Line unique=null;int count=0;
+            for(Line row:rows)if(PRODUCT.equals(row.type)&&discountProductName(row.label).equals(name)){
+                if(row==nearby)return row;
+                unique=row;count++;
+            }
+            return count==1?unique:null;
+        }
+        // A coupon without a product name may apply to the entire basket.
+        if(label.matches(".*(coupon|gutschein).*"))return null;
+        return nearby!=null&&PRODUCT.equals(nearby.type)?nearby:null;
+    }
+    private static boolean attachDiscount(Line product,int reduction){
+        if(!PRODUCT.equals(product.type)||reduction<0||(long)product.discountCents+reduction>product.cents)return false;
+        product.discountCents+=reduction;return true;
+    }
+    private static boolean isOriginalPriceLabel(String label){
+        return label.matches("^(?:normale? (?:stuk)?prijs|oorspronkelijke (?:stuk)?prijs|reguliere (?:stuk)?prijs|originalpreis|normalpreis|regul[aä]rer preis|statt)\\b.*");
+    }
+    private static boolean isSalePriceLabel(String label){
+        return label.matches("^(?:actieprijs|aanbiedingsprijs|nu voor|jetzt(?:preis)?|sonderpreis)\\b.*");
+    }
+    private static void applyPriceMetadata(Line previous,String label,int value){
+        if(previous==null||!PRODUCT.equals(previous.type)||value<0)return;
+        BigDecimal quantity=new BigDecimal(previous.quantity);
+        boolean unit=label.matches(".*(stuk|st[uü]ck|eenheid|/kg).*" );
+        if(quantity.compareTo(BigDecimal.ONE)!=0&&!unit){previous.flag("Prijs bij meerdere stuks controleren");return;}
+        long amount=unit?quantity.multiply(BigDecimal.valueOf(value)).setScale(0,RoundingMode.HALF_UP).longValueExact():value;
+        if(amount>100000000)return;
+        if(isOriginalPriceLabel(label)){
+            long paid=previous.net();if(amount<paid){previous.flag("Oorspronkelijke prijs controleren");return;}
+            previous.cents=(int)amount;previous.discountCents=(int)(amount-paid);
+            previous.unitCents=BigDecimal.valueOf(amount).divide(quantity,0,RoundingMode.HALF_UP).intValueExact();
+        }else{
+            if(amount>previous.cents){previous.flag("Aanbiedingsprijs controleren");return;}
+            previous.discountCents=previous.cents-(int)amount;
+        }
+    }
+    private static Line inlinePromotion(String text){
+        Matcher m=Pattern.compile("(?i)^(.*?)\\s+(?:van|statt|normalpreis|originalpreis)\\s*€?\\s*(\\d{1,6}[,.]\\d{2})\\s*(?:EUR|€)?\\s+(?:voor|f[uü]r|fuer|jetzt|actieprijs|aanbiedingsprijs)\\s*€?\\s*(\\d{1,6}[,.]\\d{2})\\s*(?:EUR|€)?\\s*[A-D*]?\\s*$").matcher(text);
+        if(!m.matches()||m.group(1).trim().isEmpty()||QUANTITY.matcher(m.group(1)).find())return null;
+        Integer gross=money(m.group(2)),paid=money(m.group(3));if(gross==null||paid==null||gross<paid)return null;
+        Line line=new Line(m.group(1).trim(),gross);line.discountCents=gross-paid;return line;
     }
     static List<Line> parse(String raw){return document(raw).lines;}
     static String date(String raw){
