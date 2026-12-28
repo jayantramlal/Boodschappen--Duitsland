@@ -2,6 +2,7 @@ package nl.jays.boodschappenbenelux;
 
 import android.database.Cursor;
 import java.util.*;
+import java.math.*;
 
 /** Read models are derived from saved receipt lines, never from an online catalog. */
 final class CatalogRepository {
@@ -15,6 +16,15 @@ final class CatalogRepository {
     String shop, receipt, barcode, date;
     long bought;
     int cents;
+    Integer originalCents;
+    long discountTotalCents;
+    boolean hasDiscount() { return originalCents != null && discountTotalCents > 0; }
+  }
+
+  private static final class PriceSummary {
+    BigDecimal quantity = BigDecimal.ZERO;
+    long gross, discount;
+    final Set<String> lines = new HashSet<>();
   }
 
   static final class Receipt {
@@ -35,14 +45,24 @@ final class CatalogRepository {
   List<Product> products(String query, String shop) {
     Map<String, Product> map = new LinkedHashMap<>();
     String sql =
-        "SELECT ri.label,ri.barcode,p.store,p.id,p.bought,pr.cents,COALESCE(pd.image_url,'') FROM"
+        "SELECT ri.label,ri.barcode,p.store,p.id,p.bought,pr.cents,COALESCE(pd.image_url,''),ri.quantity,ri.line_cents,ri.discount_cents,ri.line_id FROM"
             + " receipt_items ri JOIN purchases p ON p.id=ri.receipt_id LEFT JOIN products pd ON"
             + " pd.barcode=ri.barcode LEFT JOIN prices pr ON pr.purchase_id=p.id AND"
             + " pr.barcode=ri.barcode WHERE ri.type=? ORDER BY p.bought DESC,ri.label";
+    Map<String, PriceSummary> summaries = new HashMap<>();
     try (Cursor c = db.getReadableDatabase().rawQuery(sql, new String[] {ReceiptParser.PRODUCT})) {
       Set<String> seen = new HashSet<>();
       while (c.moveToNext()) {
         String name = c.getString(0), k = key(name), store = c.getString(2);
+        String priceKey = c.getString(3) + "|" + c.getString(1);
+        PriceSummary summary = summaries.get(priceKey);
+        if (summary == null) { summary = new PriceSummary(); summaries.put(priceKey, summary); }
+        // Each stored receipt line contributes once, including repeated purchases of one barcode.
+        if (summary.lines.add(c.getString(10))) {
+          summary.quantity = summary.quantity.add(new BigDecimal(c.getString(7)));
+          summary.gross += c.getLong(8);
+          summary.discount += c.getLong(9);
+        }
         if (!key(name).contains(key(query)) || (!shop.isEmpty() && !store.equals(shop))) continue;
         Product product = map.get(k);
         if (product == null) {
@@ -62,6 +82,13 @@ final class CatalogRepository {
         offer.cents = c.getInt(5);
         offer.barcode = c.getString(1);
         product.offers.add(offer);
+      }
+    }
+    for (Product product : map.values()) for (Offer offer : product.offers) {
+      PriceSummary summary = summaries.get(offer.receipt + "|" + offer.barcode);
+      if (summary != null && summary.discount > 0 && summary.quantity.signum() > 0) {
+        offer.originalCents = BigDecimal.valueOf(summary.gross).divide(summary.quantity, 0, RoundingMode.HALF_UP).intValueExact();
+        offer.discountTotalCents = summary.discount;
       }
     }
     ArrayList<Product> result = new ArrayList<>(map.values());

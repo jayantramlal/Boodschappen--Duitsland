@@ -363,11 +363,8 @@ public class MainActivity extends Activity {
         else {
           if (!product.offers.isEmpty()) {
             CatalogRepository.Offer offer = product.offers.get(0);
-            label(
-                item,
-                money(offer.cents) + " · " + offer.shop + " · " + format(offer.bought),
-                15,
-                c.accent);
+            priceBlock(item, offer);
+            label(item, offer.shop + " · " + format(offer.bought), 13, c.muted);
           }
           addButton(item, "Bekijk product en prijzen", () -> productDetail(product));
         }
@@ -529,14 +526,73 @@ public class MainActivity extends Activity {
       if (history || shops.add(offer.shop)) offers.add(offer);
     if (!history) Collections.sort(offers, (a, b) -> Integer.compare(a.cents, b.cents));
     for (CatalogRepository.Offer offer : offers) {
-      addButton(
-          parent,
-          offer.shop + "  ·  " + money(offer.cents) + "  ·  " + format(offer.bought) + "  ›",
-          () ->
-              startActivity(
-                  new Intent(this, ReceiptActivity.class).putExtra("purchaseId", offer.receipt)));
+      LinearLayout card = new LinearLayout(this);
+      card.setOrientation(1);
+      card.setPadding(dp(12), dp(8), dp(12), dp(8));
+      card.setBackground(shape(c.soft));
+      LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+      lp.topMargin = dp(8);
+      parent.addView(card, lp);
+      label(card, offer.shop + " · " + format(offer.bought), 14, c.ink);
+      priceBlock(card, offer);
+      Button open = button("Bon bekijken / korting wijzigen", () -> startActivity(
+          new Intent(this, ReceiptActivity.class).putExtra("purchaseId", offer.receipt)));
+      card.addView(open, new LinearLayout.LayoutParams(-1, -2));
     }
     if (offers.isEmpty()) label(parent, "Geen bruikbare prijs op deze bon", 14, c.muted);
+  }
+
+  /** Draw the requested diagonal strike across the original price only. */
+  private static final class OriginalPriceView extends TextView {
+    private final Paint strike = new Paint(Paint.ANTI_ALIAS_FLAG);
+    OriginalPriceView(Context context) { super(context); }
+    @Override protected void onDraw(Canvas canvas) {
+      super.onDraw(canvas);
+      strike.setColor(getCurrentTextColor());
+      strike.setStrokeWidth(getResources().getDisplayMetrics().density * 1.5f);
+      float size = getTextSize();
+      canvas.drawLine(getCompoundPaddingLeft(), getBaseline() - size * .15f,
+          getWidth() - getCompoundPaddingRight(), getBaseline() - size * .75f, strike);
+    }
+  }
+
+  private void priceBlock(LinearLayout parent, CatalogRepository.Offer offer) {
+    String key = offer.receipt + ":" + offer.barcode;
+    if (offer.hasDiscount()) {
+      TextView badge = text("Aanbieding", 13, c.accent);
+      badge.setTypeface(null, 1);
+      badge.setTag("promotion:" + key);
+      parent.addView(badge);
+    }
+    LinearLayout prices = new LinearLayout(this);
+    prices.setGravity(Gravity.CENTER_VERTICAL);
+    if (offer.hasDiscount()) {
+      TextView original = new OriginalPriceView(this);
+      original.setText(money(offer.originalCents));
+      original.setTextSize(17);
+      original.setTextColor(c.muted);
+      original.setContentDescription("Oorspronkelijke prijs " + money(offer.originalCents));
+      original.setTag("originalPrice:" + key);
+      original.setPadding(0, dp(5), dp(14), dp(5));
+      prices.addView(original, new LinearLayout.LayoutParams(-2, -2));
+    }
+    TextView paid = text(money(offer.cents), offer.hasDiscount() ? 23 : 18, c.accent);
+    paid.setTypeface(null, 1);
+    paid.setTag("paidPrice:" + key);
+    paid.setContentDescription((offer.hasDiscount() ? "Aanbiedingsprijs " : "Prijs ") + money(offer.cents));
+    paid.setPadding(0, dp(5), 0, dp(5));
+    prices.addView(paid, new LinearLayout.LayoutParams(0, -2, 1));
+    parent.addView(prices, new LinearLayout.LayoutParams(-1, -2));
+    if (offer.hasDiscount()) {
+      long unitDiscount = (long) offer.originalCents - offer.cents;
+      String discount = unitDiscount > 0 ? "Korting " + money(unitDiscount) : "Korting op de bon " + money(offer.discountTotalCents);
+      if (unitDiscount > 0 && unitDiscount != offer.discountTotalCents)
+        discount += " per stuk / eenheid · " + money(offer.discountTotalCents) + " op de bon";
+      TextView savings = text(discount, 14, c.accent);
+      savings.setTag("discount:" + key);
+      savings.setPadding(0, 0, 0, dp(5));
+      parent.addView(savings);
+    }
   }
 
   private void openImage(String id, int index) {

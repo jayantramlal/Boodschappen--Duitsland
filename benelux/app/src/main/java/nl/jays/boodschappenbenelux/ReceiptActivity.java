@@ -141,7 +141,7 @@ public class ReceiptActivity extends Activity {
         row.addView(top);
         EditText name=field(row,"Productnaam",l.label,false);name.setTag("name:"+l.id);changed(name,()->{l.label=name.getText().toString();l.edited=true;});
         LinearLayout values=new LinearLayout(this);values.setOrientation(0);row.addView(values);
-        EditText quantity=field(values,"Aantal",l.quantity,true),unit=field(values,"Stukprijs €",l.unitText==null?number(l.unitCents):l.unitText,true),discount=field(values,"Korting €",l.discountText==null?number(l.discountCents):l.discountText,true);
+        EditText quantity=field(values,"Aantal",l.quantity,true),unit=field(values,"Oorspronkelijke stukprijs €",l.unitText==null?number(l.unitCents):l.unitText,true),discount=field(values,"Korting op regel €",l.discountText==null?number(l.discountCents):l.discountText,true);
         quantity.setTag("quantity:"+l.id);unit.setTag("unit:"+l.id);discount.setTag("discount:"+l.id);
         TextView net=text("Regel: "+euro(l.net()),15,colors.ink);net.setPadding(dp(4),dp(5),0,0);row.addView(net);rowTotals.put(l.id,net);
         Runnable amounts=()->{
@@ -151,10 +151,36 @@ public class ReceiptActivity extends Activity {
             catch(Exception e){invalid.add(l.id);net.setText("Controleer aantal, prijs en korting");}
         };
         changed(quantity,amounts);changed(unit,amounts);changed(discount,amounts);
+        if(readOnly&&ReceiptParser.PRODUCT.equals(l.type)){
+            Button discountButton=button(l.discountCents>0?"Korting wijzigen":"Korting toevoegen",()->chooseSavedOriginalPrice(l),false);
+            discountButton.setTag("savedDiscount:"+l.id);row.addView(discountButton,new LinearLayout.LayoutParams(-1,dp(48)));
+        }
         if(l.uncertain){TextView check=text("◦ "+l.reason,13,colors.muted);check.setPadding(dp(4),dp(8),dp(4),dp(8));row.addView(check);if(!readOnly)check.setOnClickListener(v->{l.uncertain=false;l.edited=true;persist();check.setVisibility(View.GONE);});}
         if(!readOnly){TextView link=text(l.barcode.isEmpty()?"Product koppelen (optioneel)":"Gekoppeld: "+l.barcode,13,colors.accent);link.setMinHeight(dp(48));link.setGravity(Gravity.CENTER_VERTICAL);link.setPadding(dp(4),0,0,0);row.addView(link);link.setOnClickListener(v->linkProduct(l));}
     }
     private String typeLabel(String t){return t.equals(ReceiptParser.DEPOSIT)?"Statiegeld / Pfand":t.equals(ReceiptParser.DISCOUNT)?"Korting":t.equals(ReceiptParser.RETURN)?"Retour":"Product";}
+    private void chooseSavedOriginalPrice(ReceiptParser.Line line){
+        LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(16),dp(8),dp(16),dp(8));
+        TextView paid=text("Betaald op deze bonregel: "+euro(line.net())+" · Aantal: "+line.quantity,15,colors.ink);box.addView(paid);
+        TextView help=text("Vul de oorspronkelijke prijs per stuk / eenheid in. Het verschil met de betaalde prijs wordt de korting.",14,colors.muted);box.addView(help);
+        EditText original=field(box,"Oorspronkelijke stukprijs €",number(line.unitCents),true);original.setTag("originalPriceInput");
+        TextView preview=text("",16,colors.accent);preview.setTag("discountPreview");box.addView(preview);
+        Runnable update=()->{
+            Integer unit=ReceiptParser.money(original.getText().toString());
+            try{if(unit==null||unit<0)throw new Exception();long gross=new java.math.BigDecimal(line.quantity).multiply(java.math.BigDecimal.valueOf(unit)).setScale(0,java.math.RoundingMode.HALF_UP).longValueExact();
+                if(gross<line.net()||gross>100000000)throw new Exception();preview.setText("Korting op deze regel: "+euro(gross-line.net()));}
+            catch(Exception e){preview.setText("Controleer de oorspronkelijke prijs");}
+        };
+        original.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){update.run();}public void afterTextChanged(Editable e){}});update.run();
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Prijs en korting: "+line.label).setView(box).setNegativeButton("Annuleren",null).setPositiveButton("Wijziging opslaan",null).create();
+        dialog.setOnShowListener(v->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(clicked->{
+            try{Integer unit=ReceiptParser.money(original.getText().toString());if(unit==null)throw new IllegalArgumentException("Controleer de oorspronkelijke prijs");
+                db.correctPurchaseLineOriginalPrice(draft.id,line.id,unit);db.readPurchase(draft);dialog.dismiss();render();toast("Korting opgeslagen; betaalde prijs behouden");}
+            catch(IllegalArgumentException e){original.setError(e.getMessage());}
+            catch(Exception e){toast("Wijziging niet opgeslagen. Je bon blijft bewaard.");}
+        }));dialog.show();
+    }
+
     private void chooseSavedType(ReceiptParser.Line line){
         String[] types={ReceiptParser.PRODUCT,ReceiptParser.DEPOSIT,ReceiptParser.DISCOUNT,ReceiptParser.RETURN};
         new AlertDialog.Builder(this).setTitle("Soort regel: "+line.label)

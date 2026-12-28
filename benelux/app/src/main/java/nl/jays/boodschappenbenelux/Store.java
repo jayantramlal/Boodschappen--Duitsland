@@ -134,6 +134,34 @@ final class Store extends SQLiteOpenHelper {
             if(ReceiptParser.PRODUCT.equals(nextType)&&barcode.isEmpty())barcode="receipt-product:"+UUID.nameUUIDFromBytes(ReceiptParser.normalized(label).getBytes(java.nio.charset.StandardCharsets.UTF_8));
             ContentValues row=new ContentValues();row.put("type",nextType);row.put("line_cents",(ReceiptParser.DISCOUNT.equals(nextType)||ReceiptParser.RETURN.equals(nextType)?-1:1)*Math.abs(cents));row.put("discount_cents",0);row.put("barcode",barcode);
             d.update("receipt_items",row,"receipt_id=? AND line_id=?",new String[]{receiptId,lineId});
+            rebuildPurchasePrices(d,receiptId);
+            d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+    }
+    /** Set the original unit price while keeping the paid line amount unchanged. */
+    void correctPurchaseLineOriginalPrice(String receiptId,String lineId,int originalUnitCents) {
+        if(originalUnitCents<0||originalUnitCents>100000000)throw new IllegalArgumentException("Controleer de oorspronkelijke prijs");
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            java.math.BigDecimal quantity;long paid;
+            try(Cursor c=d.rawQuery("SELECT quantity,line_cents,discount_cents,type FROM receipt_items WHERE receipt_id=? AND line_id=?",new String[]{receiptId,lineId})){
+                if(!c.moveToFirst())throw new IllegalArgumentException("Bonregel niet gevonden");
+                if(!ReceiptParser.PRODUCT.equals(c.getString(3)))throw new IllegalArgumentException("Kies eerst het regeltype Product");
+                quantity=new java.math.BigDecimal(c.getString(0));paid=c.getLong(1)-c.getLong(2);
+            }
+            if(quantity.signum()<=0||paid<0)throw new IllegalArgumentException("Controleer het aantal en de betaalde prijs");
+            long gross=quantity.multiply(java.math.BigDecimal.valueOf(originalUnitCents)).setScale(0,java.math.RoundingMode.HALF_UP).longValueExact();
+            if(gross<paid)throw new IllegalArgumentException("De oorspronkelijke prijs mag niet lager zijn dan de betaalde prijs");
+            if(gross>100000000)throw new IllegalArgumentException("Bedrag te groot");
+            ContentValues row=new ContentValues();row.put("unit_cents",originalUnitCents);row.put("line_cents",gross);row.put("discount_cents",gross-paid);
+            d.update("receipt_items",row,"receipt_id=? AND line_id=?",new String[]{receiptId,lineId});
+            rebuildPurchasePrices(d,receiptId);
+            d.setTransactionSuccessful();
+        }finally{d.endTransaction();}
+    }
+
+    /** Call only inside the same transaction that changes a receipt line. */
+    private void rebuildPurchasePrices(SQLiteDatabase d,String receiptId) {
             String shop;long bought;
             try(Cursor c=d.rawQuery("SELECT store,bought FROM purchases WHERE id=?",new String[]{receiptId})){
                 if(!c.moveToFirst())throw new IllegalArgumentException("Bon niet gevonden");shop=c.getString(0);bought=c.getLong(1);
@@ -157,8 +185,6 @@ final class Store extends SQLiteOpenHelper {
                 ContentValues price=new ContentValues();price.put("barcode",code);price.put("store",shop);price.put("cents",unit);price.put("source","BON");price.put("observed",bought);price.put("purchase_id",receiptId);d.insertOrThrow("prices",null,price);
             }
             ContentValues purchase=new ContentValues();purchase.put("calculated_cents",total);d.update("purchases",purchase,"id=?",new String[]{receiptId});
-            d.setTransactionSuccessful();
-        }finally{d.endTransaction();}
     }
     boolean hasPurchase(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM purchases WHERE id=?",new String[]{id})){return c.moveToFirst();}}
     Cursor purchases(){return getReadableDatabase().rawQuery("SELECT id,store,bought,calculated_cents,total_cents FROM purchases ORDER BY created DESC",null);}
