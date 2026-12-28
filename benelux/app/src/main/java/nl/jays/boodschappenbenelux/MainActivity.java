@@ -74,9 +74,8 @@ public class MainActivity extends Activity {
       if(body!=null)populate();
       Context app = getApplicationContext();
       discountChecks.execute(() -> {
-        ReceiptFiles receiptFiles = new ReceiptFiles(app);
         String message;
-        try { receiptFiles.checkAutomaticDiscounts(); message=receiptFiles.automaticCheckMessage(); }
+        try { ReceiptFiles receiptFiles = new ReceiptFiles(app); receiptFiles.checkAutomaticDiscounts(); message=receiptFiles.automaticCheckMessage(); }
         catch (Exception e) { message="De automatische boncontrole is niet voltooid. Open het overzicht opnieuw om het nogmaals te proberen."; android.util.Log.w("MainActivity", "Kortingen controleren niet voltooid", e); }
         final String resultMessage=message;
         runOnUiThread(() -> {
