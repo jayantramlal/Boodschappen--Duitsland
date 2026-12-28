@@ -50,6 +50,9 @@ final class ReceiptParser {
             String line=s.trim().replace('−','-').replaceAll("\\s+"," ");if(line.isEmpty())continue;
             line=line.replaceAll("(?i)\\blid[li1|\\]]\\s*p[l1i|}]us\\b","Lidl Plus");
             String lower=line.toLowerCase(Locale.ROOT);
+            String compact=lower.replaceAll("[\\s.]", "");
+            if(compact.startsWith("kaartbetaling")||compact.startsWith("bankpas")||compact.startsWith("kopiekaarthouder")){pending="";previous=null;continue;}
+
             if(lower.matches("^(omschrijving|beschreibung|eur|€)$"))continue;
             if(lower.contains("ersparnis")||lower.contains("sie sparen")||lower.contains("besparing")||lower.contains("bespaard")) { pending="";previous=null;continue; }
             if(lower.matches("^(?:aantal\\b|bankpas\\b|kopie kaarthouder|terminal\\b|aid\\b|kaart\\b|volgnr|kaartbetaling|geen cvm|leesmethode|betaling gelukt|bedr[. ]).*")) {pending="";previous=null;continue;}

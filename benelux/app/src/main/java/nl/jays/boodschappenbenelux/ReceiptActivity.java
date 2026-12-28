@@ -285,13 +285,12 @@ public class ReceiptActivity extends Activity {
     }
     private void waitForWork(){MAIN.postDelayed(()->{if(isFinishing()||isDestroyed())return;if(WORKING.get()){waitForWork();return;}try{ReceiptDraft loaded=files.load();if(loaded!=null)draft=loaded;busy=false;render();if(hasPendingWork())addButton("Verder lezen",this::process);}catch(Exception e){busy=false;showRecoveryError();}},350);}
     static String orderedText(Text result){
-        ArrayList<Text.Line> lines=new ArrayList<>();for(Text.TextBlock block:result.getTextBlocks())lines.addAll(block.getLines());
-        Collections.sort(lines,(a,b)->{android.graphics.Rect x=a.getBoundingBox(),y=b.getBoundingBox();if(x==null||y==null)return 0;return Integer.compare(x.centerY(),y.centerY());});
-        StringBuilder raw=new StringBuilder();ArrayList<Text.Line> row=new ArrayList<>();int center=0,height=0;
-        for(Text.Line l:lines){Rect r=l.getBoundingBox();if(r==null)continue;if(!row.isEmpty()&&Math.abs(r.centerY()-center)>Math.max(height,r.height())*.55){appendRow(raw,row);row.clear();}row.add(l);center=r.centerY();height=r.height();}
-        appendRow(raw,row);return raw.toString();
+        ArrayList<ReceiptTextLayout.Fragment> fragments=new ArrayList<>();
+        for(Text.TextBlock block:result.getTextBlocks())for(Text.Line line:block.getLines()){
+            Rect box=line.getBoundingBox();if(box!=null)fragments.add(new ReceiptTextLayout.Fragment(line.getText(),box.left,box.top,box.right,box.bottom));
+        }
+        return ReceiptTextLayout.order(fragments);
     }
-    private static void appendRow(StringBuilder out,ArrayList<Text.Line> row){Collections.sort(row,(a,b)->Integer.compare(a.getBoundingBox().left,b.getBoundingBox().left));if(row.isEmpty())return;for(Text.Line l:row){if(out.length()>0&&out.charAt(out.length()-1)!='\n')out.append(' ');out.append(l.getText());}out.append('\n');}
     private void saveAll(){
         if(busy||readOnly||WORKING.get())return;
         InputMethodManager keyboard=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);if(keyboard!=null)keyboard.hideSoftInputFromWindow(root.getWindowToken(),0);
