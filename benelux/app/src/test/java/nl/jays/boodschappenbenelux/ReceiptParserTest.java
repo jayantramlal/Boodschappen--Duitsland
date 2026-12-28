@@ -35,4 +35,8 @@ public class ReceiptParserTest {
  @Test public void splitDepositLabelKeepsDepositType(){assertEquals(ReceiptParser.DEPOSIT,ReceiptParser.parse("PFAND\n0,25").get(0).type);}
  @Test public void discountSubstringInsideProductNameDoesNotChangeType(){ReceiptParser.Line l=ReceiptParser.parse("Rabattkaese 1,29").get(0);assertEquals(ReceiptParser.PRODUCT,l.type);assertEquals(129,l.net());}
  @Test public void couponDoesNotAttachDiscountToPreviousDeposit(){List<ReceiptParser.Line> l=ReceiptParser.parse("PFAND 0,25\nRabatt -0,10");assertEquals(2,l.size());assertEquals(0,l.get(0).discountCents);assertEquals(ReceiptParser.DISCOUNT,l.get(1).type);}
+
+ @Test public void compoundDepositLabelsStillWork(){assertEquals(ReceiptParser.DEPOSIT,ReceiptParser.parse("Einwegpfand 0,25").get(0).type);assertEquals(ReceiptParser.DEPOSIT,ReceiptParser.parse("Mehrwegpfand -0,15").get(0).type);}
+ @Test public void compoundDiscountLabelsStillWork(){List<ReceiptParser.Line> l=ReceiptParser.parse("Broccoli 0,99\nAktionsrabatt -0,35");assertEquals(1,l.size());assertEquals(64,l.get(0).net());}
+ @Test public void overallDiscountStaysSeparate(){List<ReceiptParser.Line> l=ReceiptParser.parse("Broccoli 0,99\nGesamtrabatt -0,35");assertEquals(2,l.size());assertEquals(ReceiptParser.DISCOUNT,l.get(1).type);}
 }

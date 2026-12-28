@@ -92,6 +92,10 @@ public class SavedReceiptCorrectionTest {
       android.widget.EditText search=home.get().findViewById(android.R.id.content).findViewWithTag("catalogSearch");
       search.setText("Broccoli");
       assertEquals(1,new CatalogRepository(db).products("Broccoli","").size());
+      for(String tab:new String[]{"Producten","Vergelijken"}){
+        home.get().findViewById(android.R.id.content).findViewWithTag("nav:"+tab).performClick();
+        assertTrue("Corrected product must be visible in "+tab,hasText(home.get().findViewById(android.R.id.content),"Broccoli"));
+      }
     }finally{home.pause().stop().destroy();}
   }
   @Test public void invalidTypeOrUnknownLineChangesNothing() throws Exception {
@@ -99,5 +103,10 @@ public class SavedReceiptCorrectionTest {
     try{db.correctPurchaseLineType(d.id,d.lines.get(0).id,"PRODUCT? ");fail();}catch(IllegalArgumentException expected){}
     try{db.correctPurchaseLineType(d.id,"missing",ReceiptParser.PRODUCT);fail();}catch(IllegalArgumentException expected){}
     assertEquals(-64,files.purchase(d.id).total());assertEquals(1,count("receipt_items"));
+  }
+  private boolean hasText(View root,String text){
+    if(root instanceof android.widget.TextView&&((android.widget.TextView)root).getText().toString().equals(text))return true;
+    if(root instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)root;for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),text))return true;}
+    return false;
   }
 }

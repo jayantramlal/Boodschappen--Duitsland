@@ -81,12 +81,12 @@ final class ReceiptParser {
             if(label.length()<2||!label.matches(".*[\\p{L}].*"))continue;
             // Classify the resolved label, including names with the price on the next line.
             String kindLabel=normalized(label);
-            boolean deposit=kindLabel.matches(".*\\b(pfand|statiegeld|leergut)\\b.*");
-            boolean explicitDiscount=kindLabel.matches(".*\\b(rabatt|korting|coupon|gutschein|preisvorteil|aktionsvorteil|nachlass)\\b.*");
+            boolean deposit=kindLabel.contains("pfand")||kindLabel.contains("statiegeld")||kindLabel.contains("leergut");
+            boolean explicitDiscount=kindLabel.matches(".*\\b([\\p{L}]*rabatt|[\\p{L}]*korting|coupon|gutschein|preisvorteil|aktionsvorteil|nachlass)\\b.*");
             // A loyalty programme name alone is not proof of a negative amount.
             boolean loyaltyDiscount=cents<0&&kindLabel.matches("lidl plus(?:\\s+.*)?");
             boolean discount=explicitDiscount||loyaltyDiscount;
-            if(discount&&cents<0&&!deposit&&previous!=null&&previous.type.equals(PRODUCT)&&!kindLabel.matches(".*\\b(coupon|gutschein|gesamt|einkauf)\\b.*")){
+            if(discount&&cents<0&&!deposit&&previous!=null&&previous.type.equals(PRODUCT)&&!kindLabel.matches(".*(coupon|gutschein|gesamt|einkauf).*")){
                 if((long)previous.discountCents-cents<=Math.max(0,previous.cents)){previous.discountCents-=cents;pending="";continue;}
             }
             Line item=new Line(label,cents);
