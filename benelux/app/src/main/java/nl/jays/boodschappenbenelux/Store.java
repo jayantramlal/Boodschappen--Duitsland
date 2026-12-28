@@ -6,7 +6,7 @@ import android.database.sqlite.*;
 import java.util.*;
 
 final class Store extends SQLiteOpenHelper {
-    static final int AUTO_DISCOUNT_VERSION=3;
+    static final int AUTO_DISCOUNT_VERSION=4;
     Store(Context c) { super(c, "benelux.db", null, 5); }
     @Override public void onCreate(SQLiteDatabase d) {
         d.execSQL("CREATE TABLE products(barcode TEXT PRIMARY KEY,name TEXT NOT NULL,size TEXT DEFAULT '',image_url TEXT DEFAULT '')");
@@ -207,9 +207,18 @@ final class Store extends SQLiteOpenHelper {
         }finally{d.endTransaction();}
     }
 
+    /** A check marker never makes an internally inconsistent receipt valid. */
+    List<String> automaticReceiptChecks(){
+        List<String> ids=new ArrayList<>();
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT id,discount_scan_version FROM purchases",null)){
+            while(c.moveToNext())if(c.getInt(1)<AUTO_DISCOUNT_VERSION||needsPhotoRepair(c.getString(0)))ids.add(c.getString(0));
+        }
+        return ids;
+    }
+
     boolean needsPhotoRepair(String id){
-        try(Cursor c=getReadableDatabase().rawQuery("SELECT p.total_cents,p.calculated_cents,p.discount_scan_version,r.type,r.line_cents,r.discount_cents,(SELECT COUNT(*) FROM receipt_items WHERE receipt_id=p.id) FROM purchases p JOIN receipt_items r ON r.receipt_id=p.id WHERE p.id=?",new String[]{id})){
-            return c.moveToFirst()&&!c.isNull(0)&&c.getLong(0)>0&&c.getLong(1)<0&&c.getInt(2)<AUTO_DISCOUNT_VERSION&&ReceiptParser.DISCOUNT.equals(c.getString(3))&&c.getLong(4)==-c.getLong(0)&&c.getInt(5)==0&&c.getInt(6)==1;
+        try(Cursor c=getReadableDatabase().rawQuery("SELECT p.total_cents,p.calculated_cents,p.discount_scan_version,r.type,r.line_cents,r.discount_cents,r.discount_manual,(SELECT COUNT(*) FROM receipt_items WHERE receipt_id=p.id) FROM purchases p JOIN receipt_items r ON r.receipt_id=p.id WHERE p.id=?",new String[]{id})){
+            return c.moveToFirst()&&!c.isNull(0)&&c.getLong(0)>0&&c.getLong(1)<0&&ReceiptParser.DISCOUNT.equals(c.getString(3))&&c.getLong(4)==-c.getLong(0)&&c.getInt(5)==0&&c.getInt(6)==0&&c.getInt(7)==1;
         }
     }
     private boolean restoreMisclassifiedReceipt(SQLiteDatabase d,String id,ReceiptParser.Document parsed){

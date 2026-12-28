@@ -28,6 +28,7 @@ public class MainActivity extends Activity {
   private final ExecutorService images = Executors.newSingleThreadExecutor();
   private final ExecutorService discountChecks = Executors.newSingleThreadExecutor();
   private boolean checkingDiscounts;
+  private String discountCheckMessage="";
   private int generation;
   private final android.util.LruCache<String, Bitmap> cache =
       new android.util.LruCache<String, Bitmap>(12 * 1024 * 1024) {
@@ -73,12 +74,14 @@ public class MainActivity extends Activity {
       if(body!=null)populate();
       Context app = getApplicationContext();
       discountChecks.execute(() -> {
-        int checked = 0;
-        try { checked = new ReceiptFiles(app).checkAutomaticDiscounts(); }
-        catch (Exception e) { android.util.Log.w("MainActivity", "Kortingen controleren niet voltooid", e); }
-        final boolean refresh = checked > 0;
+        ReceiptFiles receiptFiles = new ReceiptFiles(app);
+        String message;
+        try { receiptFiles.checkAutomaticDiscounts(); message=receiptFiles.automaticCheckMessage(); }
+        catch (Exception e) { message="De automatische boncontrole is niet voltooid. Open het overzicht opnieuw om het nogmaals te proberen."; android.util.Log.w("MainActivity", "Kortingen controleren niet voltooid", e); }
+        final String resultMessage=message;
         runOnUiThread(() -> {
           checkingDiscounts = false;
+          discountCheckMessage=resultMessage;
           if (!isDestroyed() && !isFinishing() && body != null) populate();
         });
       });
@@ -344,8 +347,9 @@ public class MainActivity extends Activity {
       if (products.isEmpty()) {
         if(query.isEmpty()&&shop.isEmpty()&&!catalog.receipts("",null).isEmpty()){
           if(checkingDiscounts){empty("Bon wordt opnieuw gelezen", "Producten, gewichten en kortingen worden automatisch gecontroleerd. De resultaten verschijnen hier zodra dit klaar is.");return;}
-          empty("Bonnen opgeslagen, nog geen producten", "Open je bon en controleer het regeltype. Alleen regels van het type Product verschijnen hier.");
+          empty("Bonnen opgeslagen, nog geen producten", discountCheckMessage.isEmpty()?"De opgeslagen bonnen bevatten nog geen herkende producten. Open je bon om de gegevens te controleren.":discountCheckMessage);
           addButton(body,"Bonnen controleren",()->navigate("Bonnen"));
+          try { label(body,"Versie "+getPackageManager().getPackageInfo(getPackageName(),0).versionName,12,c.muted); } catch(Exception ignored){}
           return;
         }
         empty(

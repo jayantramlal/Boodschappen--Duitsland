@@ -45,7 +45,7 @@ jobs:
       - name: APK bewaren
         uses: actions/upload-artifact@v4
         with:
-          name: Boodschappen-BeNeLux-Duitsland-2.0.5
+          name: Boodschappen-BeNeLux-Duitsland-2.0.6
           path: |
             benelux/app/build/outputs/apk/release/app-release.apk
             benelux/app/build/test-results/testDebugUnitTest/*.xml

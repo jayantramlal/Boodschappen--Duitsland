@@ -81,4 +81,28 @@ public class WeightedLidlReceiptTest {
   }finally{home.pause().stop().destroy();}
  }
  @Test public void commonLidlOcrBracketDoesNotBreakDiscountLink(){assertBroccoli(ReceiptParser.document(COLUMNS.replace("Lidl Plus korting","Lid] Plus korting")));}
+ @Test public void versionThreeCheckedReceiptStillGetsAnotherAutomaticCheck()throws Exception{
+  ReceiptDraft d=broken(incomplete());db.getWritableDatabase().execSQL("UPDATE purchases SET discount_scan_version=3 WHERE id=?",new Object[]{d.id});
+  assertTrue(db.automaticReceiptChecks().contains(d.id));assertTrue(db.needsPhotoRepair(d.id));
+  assertTrue(db.repairReceiptFromRecognizedText(d.id,COLUMNS));assertEquals(1,new CatalogRepository(db).products("","").size());
+ }
+ @Test public void currentCheckMarkerCannotHideAnInvalidReceipt()throws Exception{
+  ReceiptDraft d=broken(incomplete());db.getWritableDatabase().execSQL("UPDATE purchases SET discount_scan_version=? WHERE id=?",new Object[]{Store.AUTO_DISCOUNT_VERSION,d.id});
+  assertTrue(db.automaticReceiptChecks().contains(d.id));files.purchase(d.id);assertTrue(db.needsPhotoRepair(d.id));
+  assertTrue(db.repairReceiptFromRecognizedText(d.id,COLUMNS));assertFalse(db.automaticReceiptChecks().contains(d.id));
+ }
+ @Test public void newlySavedInvalidReceiptIsEligibleWithoutDowngradingItsCheckMarker()throws Exception{
+  ReceiptDraft d=new ReceiptDraft();d.shop="Lidl";d.date="30-10-2026";d.totalText="0.64";d.raw=incomplete();ReceiptParser.Line line=new ReceiptParser.Line("Broccoli",-64);line.type=ReceiptParser.DISCOUNT;d.lines.add(line);files.archive(d);db.savePurchase(d,d.id);
+  assertTrue(db.automaticReceiptChecks().contains(d.id));assertTrue(db.repairReceiptFromRecognizedText(d.id,COLUMNS));assertEquals(64,files.purchase(d.id).total());
+ }
+ @Test public void automaticPhotoRepairDoesNotOverwriteManualTypeChoice()throws Exception{
+  ReceiptDraft d=broken(incomplete());db.getWritableDatabase().execSQL("UPDATE receipt_items SET discount_manual=1 WHERE receipt_id=?",new Object[]{d.id});
+  assertFalse(db.needsPhotoRepair(d.id));assertFalse(db.repairReceiptFromRecognizedText(d.id,COLUMNS));assertEquals(ReceiptParser.DISCOUNT,files.purchase(d.id).lines.get(0).type);
+ }
+ @Test public void missingPhotoHasAnActionableResultInsteadOfSilentSuccess()throws Exception{
+  ReceiptDraft d=broken(incomplete());files.checkAutomaticDiscounts();assertTrue(files.automaticCheckMessage().contains("foto ontbreekt"));assertTrue(db.needsPhotoRepair(d.id));
+ }
+ @Test public void missingPhotoFileHasTheSameActionableResult()throws Exception{
+  ReceiptDraft d=broken(incomplete());ReceiptDraft.Page page=new ReceiptDraft.Page();page.file=java.util.UUID.randomUUID()+".jpg";d.pages.add(page);files.archive(d);files.checkAutomaticDiscounts();assertTrue(files.automaticCheckMessage().contains("foto ontbreekt"));
+ }
 }

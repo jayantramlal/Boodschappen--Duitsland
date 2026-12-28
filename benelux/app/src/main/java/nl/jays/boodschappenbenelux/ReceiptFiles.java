@@ -14,6 +14,8 @@ import org.json.*;
 final class ReceiptFiles {
     private final Context context;
     private final File root;
+    private String automaticCheckMessage="";
+    String automaticCheckMessage(){return automaticCheckMessage;}
     ReceiptFiles(Context c){context=c;root=new File(c.getFilesDir(),"receipts");if(!root.isDirectory()&&!root.mkdirs())throw new IllegalStateException("Geen opslagruimte");}
     File folder(ReceiptDraft d){File f=new File(root,d.id);if(!f.isDirectory()&&!f.mkdirs())throw new IllegalStateException("Geen opslagruimte");return f;}
     File page(ReceiptDraft d,ReceiptDraft.Page p){return new File(folder(d),p.file);}
@@ -25,28 +27,33 @@ final class ReceiptFiles {
     /** Recheck old saved OCR once; called in the background when the overview resumes. */
     int checkAutomaticDiscounts(){
         ArrayList<String> ids=new ArrayList<>();
-        try(Store db=new Store(context);android.database.Cursor c=db.getReadableDatabase().rawQuery("SELECT id FROM purchases WHERE discount_scan_version<"+Store.AUTO_DISCOUNT_VERSION+"",null)){
-            while(c.moveToNext())ids.add(c.getString(0));
-        }
-        int checked=0;
+        try(Store db=new Store(context)){ids.addAll(db.automaticReceiptChecks());}
+        int checked=0,missing=0,unmatched=0,failed=0;
         for(String id:ids)try{
             ReceiptDraft draft=purchase(id);
             try(Store db=new Store(context)){
-                if(db.needsPhotoRepair(id)&&!draft.pages.isEmpty()){
+                if(db.needsPhotoRepair(id)){
+                    ArrayList<File> images=new ArrayList<>();
+                    for(ReceiptDraft.Page p:draft.pages){File image=page(draft,p);if(image.isFile())images.add(image);}
+                    if(images.size()!=draft.pages.size()||images.isEmpty()){missing++;continue;}
                     com.google.mlkit.vision.text.TextRecognizer recognizer=com.google.mlkit.vision.text.TextRecognition.getClient(com.google.mlkit.vision.text.latin.TextRecognizerOptions.DEFAULT_OPTIONS);
                     try{
                         ArrayList<String> parts=new ArrayList<>();
-                        for(ReceiptDraft.Page p:draft.pages){
-                            File image=page(draft,p);if(!image.isFile())continue;
+                        for(File image:images){
                             com.google.mlkit.vision.text.Text text=com.google.android.gms.tasks.Tasks.await(recognizer.process(com.google.mlkit.vision.common.InputImage.fromFilePath(context,Uri.fromFile(image))),45,java.util.concurrent.TimeUnit.SECONDS);
                             parts.add(ReceiptActivity.orderedText(text));
                         }
-                        if(!parts.isEmpty())db.repairReceiptFromRecognizedText(id,ReceiptParser.mergePages(parts));
+                        if(parts.isEmpty())missing++;
+                        else if(!db.repairReceiptFromRecognizedText(id,ReceiptParser.mergePages(parts)))unmatched++;
                     }finally{recognizer.close();}
                 }
             }
             checked++;
-        }catch(Exception e){android.util.Log.w("ReceiptFiles","Bon kon niet automatisch worden gecontroleerd",e);}
+        }catch(Exception e){failed++;android.util.Log.w("ReceiptFiles","Bon kon niet automatisch worden gecontroleerd",e);}
+        if(failed>0)automaticCheckMessage="Een bon kon niet opnieuw worden gelezen. Open de bon om te controleren of de originele foto nog beschikbaar is.";
+        else if(missing>0)automaticCheckMessage="De originele foto ontbreekt bij een opgeslagen bon. Scan die bon opnieuw om producten en kortingen automatisch te herkennen.";
+        else if(unmatched>0)automaticCheckMessage="De bon is opnieuw gelezen, maar de herkende producten sluiten niet aan op het opgeslagen totaal. Open de bon om de gegevens te controleren.";
+        else automaticCheckMessage="";
         return checked;
     }
     void clear(){active().delete();}
