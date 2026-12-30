@@ -70,5 +70,13 @@ public class ReceiptDeletionTest {
  @Test public void lateRecognitionCannotBringDeletedReceiptBack()throws Exception{
   ReceiptDraft d=saved("Broccoli",64);String state=db.purchaseState(d.id);files.deleteSavedPurchase(d.id);assertFalse(db.repairReceiptFromRecognizedText(d.id,"Broccoli 0,99\nKorting -0,35\nTotaal 0,64"));try{db.acceptRecognizedReceipt(d.id,"Broccoli 0,99\nKorting -0,35\nTotaal 0,64",state);fail();}catch(IllegalStateException expected){}assertEquals(0,count("purchases"));assertEquals(0,count("prices"));
  }
+ @Test public void galleryDeleteWorksEvenWhenArchivedReceiptCannotBeOpened()throws Exception{
+  ReceiptDraft d=saved("Broccoli",64);assertTrue(new File(folder(d.id),"receipt.json").delete());ActivityController<MainActivity> home=Robolectric.buildActivity(MainActivity.class).setup();
+  try{home.get().findViewById(android.R.id.content).findViewWithTag("nav:Bonnen").performClick();home.get().findViewById(android.R.id.content).findViewWithTag("deleteReceipt:"+d.id).performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertFalse(db.hasPurchase(d.id));assertFalse(folder(d.id).exists());assertNull(home.get().findViewById(android.R.id.content).findViewWithTag("deleteReceipt:"+d.id));}
+  finally{home.pause().stop().destroy();}
+ }
+ @Test public void deleteStillWorksIfAllPhotoFilesAreAlreadyMissing()throws Exception{
+  ReceiptDraft d=saved("Broccoli",64);assertTrue(files.page(d,d.pages.get(0)).delete());assertTrue(new File(folder(d.id),"receipt.json").delete());assertTrue(folder(d.id).delete());assertTrue(files.deleteSavedPurchase(d.id));assertFalse(db.hasPurchase(d.id));assertTrue(new CatalogRepository(db).products("","").isEmpty());
+ }
  boolean hasText(View root,String text){if(root instanceof TextView&&((TextView)root).getText().toString().equals(text))return true;if(root instanceof ViewGroup){ViewGroup group=(ViewGroup)root;for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),text))return true;}return false;}
 }

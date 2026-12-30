@@ -509,6 +509,9 @@ public class MainActivity extends Activity {
           () ->
               startActivity(
                   new Intent(this, ReceiptActivity.class).putExtra("purchaseId", receipt.id)));
+      Button delete=button("Bon verwijderen",()->confirmDeleteReceipt(receipt));
+      delete.setTag("deleteReceipt:"+receipt.id);delete.setTextColor(Color.rgb(236,141,132));
+      LinearLayout.LayoutParams deleteParams=new LinearLayout.LayoutParams(-1,-2);deleteParams.topMargin=dp(8);item.addView(delete,deleteParams);
       item.setOnLongClickListener(
           v -> {
             openImage(receipt.id, 0);
@@ -517,6 +520,15 @@ public class MainActivity extends Activity {
     }
     if (count == 0)
       empty("Geen bonnen gevonden", "Scan je eerste bon of pas de winkel en datum aan.");
+  }
+
+  private void confirmDeleteReceipt(CatalogRepository.Receipt receipt){
+    new AlertDialog.Builder(this).setTitle("Bon verwijderen?")
+        .setMessage("Deze bon, de bonfoto’s en de bijbehorende productprijzen worden verwijderd. Producten die ook op andere bonnen staan, blijven zichtbaar.")
+        .setNegativeButton("Annuleren",null).setPositiveButton("Verwijderen",(dialog,which)->{
+          try{boolean removed=new ReceiptFiles(getApplicationContext()).deleteSavedPurchase(receipt.id);populate();toast(removed?"Bon verwijderd":"Deze bon was al verwijderd");}
+          catch(Exception e){new AlertDialog.Builder(this).setTitle("Verwijderen niet gelukt").setMessage("De bon kon niet worden verwijderd. Probeer het opnieuw.").setPositiveButton("Sluiten",null).show();}
+        }).show();
   }
 
   private void productDetail(CatalogRepository.Product product) {
@@ -783,4 +795,5 @@ public class MainActivity extends Activity {
     Toast.makeText(this, message, Toast.LENGTH_LONG).show();
   }
 }
+
 
