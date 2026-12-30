@@ -100,6 +100,7 @@ public class ReceiptActivity extends Activity {
                 Button menu=button("⋯",()->{},false);menu.setContentDescription("Meer foto-opties");capture.addView(menu,new LinearLayout.LayoutParams(dp(48),-2));menu.setOnClickListener(v->{PopupMenu popup=new PopupMenu(this,menu);popup.getMenu().add("Handmatig fotograferen");popup.getMenu().add("Foto kiezen");popup.setOnMenuItemClickListener(item->{if(item.getTitle().toString().startsWith("Handmatig"))manualPhoto();else gallery();return true;});popup.show();});body.addView(capture);
             }else if(!draft.pages.isEmpty())note(draft.pages.size()+" bonfoto’s");
         }else if(!draft.pages.isEmpty())addButton("Originele bon bekijken",()->viewPage(0));
+        if(readOnly&&!busy){Button delete=button("Bon verwijderen",this::confirmDeletePurchase,false);delete.setTag("deleteSavedReceipt");delete.setTextColor(Color.rgb(236,141,132));body.addView(delete,new LinearLayout.LayoutParams(-1,dp(48)));}
         if(!readOnly&&!busy&&hasPendingWork()){
             addButton("Opnieuw lezen",this::process);
             if(!draft.pending.isEmpty())addButton("Onleesbare fotoselectie overslaan",()->new AlertDialog.Builder(this).setTitle("Selectie overslaan?").setMessage("Eerder gelezen foto’s en regels blijven bewaard.").setNegativeButton("Behouden",null).setPositiveButton("Overslaan",(d,w)->{draft.pending.clear();persist();render();}).show());
@@ -159,6 +160,16 @@ public class ReceiptActivity extends Activity {
         }
         if(l.uncertain){TextView check=text("◦ "+l.reason,13,colors.muted);check.setPadding(dp(4),dp(8),dp(4),dp(8));row.addView(check);if(!readOnly)check.setOnClickListener(v->{l.uncertain=false;l.edited=true;persist();check.setVisibility(View.GONE);});}
         if(!readOnly){TextView link=text(l.barcode.isEmpty()?"Product koppelen (optioneel)":"Gekoppeld: "+l.barcode,13,colors.accent);link.setMinHeight(dp(48));link.setGravity(Gravity.CENTER_VERTICAL);link.setPadding(dp(4),0,0,0);row.addView(link);link.setOnClickListener(v->linkProduct(l));}
+    }
+    private void confirmDeletePurchase(){
+        if(!readOnly||busy)return;
+        new AlertDialog.Builder(this).setTitle("Bon verwijderen?")
+            .setMessage("Deze bon, de bonfoto’s en de bijbehorende productprijzen worden verwijderd. Producten die ook op andere bonnen staan, blijven zichtbaar.")
+            .setNegativeButton("Annuleren",null).setPositiveButton("Verwijderen",(dialog,which)->{
+                if(busy)return;busy=true;
+                try{boolean removed=files.deleteSavedPurchase(draft.id);setResult(RESULT_OK);toast(removed?"Bon verwijderd":"Deze bon was al verwijderd");finish();}
+                catch(Exception e){busy=false;render();new AlertDialog.Builder(this).setTitle("Verwijderen niet gelukt").setMessage("De bon kon niet worden verwijderd. Probeer het opnieuw.").setPositiveButton("Sluiten",null).show();}
+            }).show();
     }
     private void recognizeSavedPurchase(){
         if(busy||!readOnly)return;
@@ -346,4 +357,5 @@ public class ReceiptActivity extends Activity {
     private static String euro(long cents){return String.format(Locale.GERMANY,"€ %.2f",cents/100.0);}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
 }
+
 

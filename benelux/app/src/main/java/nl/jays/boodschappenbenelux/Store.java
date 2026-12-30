@@ -307,9 +307,23 @@ final class Store extends SQLiteOpenHelper {
             }
             ContentValues purchase=new ContentValues();purchase.put("calculated_cents",total);d.update("purchases",purchase,"id=?",new String[]{receiptId});
     }
+    /** Delete only this receipt's observations; shared products and manual prices remain. */
+    boolean deletePurchase(String id){
+        if(id==null||!id.matches("[a-fA-F0-9-]{36}"))throw new IllegalArgumentException("Ongeldige bon");
+        SQLiteDatabase d=getWritableDatabase();d.beginTransaction();
+        try{
+            boolean exists;try(Cursor c=d.rawQuery("SELECT 1 FROM purchases WHERE id=?",new String[]{id})){exists=c.moveToFirst();}
+            if(!exists){d.setTransactionSuccessful();return false;}
+            d.delete("prices","purchase_id=?",new String[]{id});
+            d.delete("receipt_items","receipt_id=?",new String[]{id});
+            d.delete("purchases","id=?",new String[]{id});
+            d.setTransactionSuccessful();return true;
+        }finally{d.endTransaction();}
+    }
     boolean hasPurchase(String id){try(Cursor c=getReadableDatabase().rawQuery("SELECT 1 FROM purchases WHERE id=?",new String[]{id})){return c.moveToFirst();}}
     Cursor purchases(){return getReadableDatabase().rawQuery("SELECT id,store,bought,calculated_cents,total_cents FROM purchases ORDER BY created DESC",null);}
 
 }
+
 
 

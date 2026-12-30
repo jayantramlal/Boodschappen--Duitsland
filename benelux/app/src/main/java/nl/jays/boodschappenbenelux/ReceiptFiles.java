@@ -12,6 +12,7 @@ import org.json.*;
 
 /** Private, compressed receipt images and crash-safe draft storage. */
 final class ReceiptFiles {
+    private static final Object DRAFT_LOCK=new Object(),DELETE_LOCK=new Object();
     private final Context context;
     private final File root;
     private String automaticCheckMessage="";
@@ -20,12 +21,13 @@ final class ReceiptFiles {
     File folder(ReceiptDraft d){File f=new File(root,d.id);if(!f.isDirectory()&&!f.mkdirs())throw new IllegalStateException("Geen opslagruimte");return f;}
     File page(ReceiptDraft d,ReceiptDraft.Page p){return new File(folder(d),p.file);}
     private AtomicFile active(){return new AtomicFile(new File(root,"draft.json"));}
-    ReceiptDraft load() throws Exception {if(!active().getBaseFile().exists()&&!new File(root,"draft.json.bak").exists())return null;return ReceiptDraft.from(new JSONObject(new String(active().readFully(),"UTF-8")));}
-    void save(ReceiptDraft d) throws Exception {write(active(),d.json().toString());}
+    ReceiptDraft load() throws Exception {synchronized(DRAFT_LOCK){if(!active().getBaseFile().exists()&&!new File(root,"draft.json.bak").exists())return null;return ReceiptDraft.from(new JSONObject(new String(active().readFully(),"UTF-8")));}}
+    void save(ReceiptDraft d) throws Exception {synchronized(DRAFT_LOCK){write(active(),d.json().toString());}}
     void archive(ReceiptDraft d) throws Exception {write(new AtomicFile(new File(folder(d),"receipt.json")),d.json().toString());}
     ReceiptDraft purchase(String id)throws Exception{if(!id.matches("[a-fA-F0-9-]{36}"))throw new IOException("Ongeldige bon");ReceiptDraft draft=ReceiptDraft.from(new JSONObject(new String(new AtomicFile(new File(new File(root,id),"receipt.json")).readFully(),"UTF-8")));try(Store db=new Store(context)){db.readPurchase(draft);}return draft;}
     /** Recheck old saved OCR once; called in the background when the overview resumes. */
     int checkAutomaticDiscounts(){
+        recoverDeletedPurchases();
         ArrayList<String> ids=new ArrayList<>();
         try(Store db=new Store(context)){ids.addAll(db.automaticReceiptChecks());}
         int checked=0,missing=0,unmatched=0,failed=0;
@@ -61,7 +63,54 @@ final class ReceiptFiles {
             return ReceiptRecognition.select(ReceiptParser.money(draft.totalText),Arrays.asList(ReceiptParser.mergePages(parts),ReceiptParser.mergePages(blocks)));
         }finally{recognizer.close();}
     }
-    void clear(){active().delete();}
+    /** Quarantine photos before the database commit, so failures can restore them. */
+    boolean deleteSavedPurchase(String id)throws Exception{
+        validateReceiptId(id);
+        synchronized(DELETE_LOCK){
+            recoverDeletedPurchases();
+            try(Store db=new Store(context)){
+                if(!db.hasPurchase(id))return false;
+                File original=new File(root,id),trash=new File(root,".deleted-"+id);
+                boolean moved=original.exists();
+                if(moved&&(trash.exists()||!original.renameTo(trash)))throw new IOException("Bonfoto’s konden niet worden vrijgemaakt");
+                boolean removed;
+                try{removed=db.deletePurchase(id);}
+                catch(RuntimeException e){if(moved&&!trash.renameTo(original))android.util.Log.e("ReceiptFiles","Bonfoto’s worden bij de volgende controle hersteld");throw e;}
+                clearMatchingDraft(id);
+                if(!deleteTree(trash))android.util.Log.w("ReceiptFiles","Verwijderde bonfoto’s worden later verder opgeruimd");
+                return removed;
+            }
+        }
+    }
+    private void clearMatchingDraft(String id){
+        synchronized(DRAFT_LOCK){try{ReceiptDraft activeDraft=load();if(activeDraft!=null&&id.equals(activeDraft.id))active().delete();}catch(Exception e){android.util.Log.w("ReceiptFiles","Concept niet aangepast tijdens opruimen",e);}}
+    }
+    /** Finish a committed delete, or restore photos when a crash rolled the database back. */
+    void recoverDeletedPurchases(){
+        synchronized(DELETE_LOCK){
+            File[] pending=root.listFiles((directory,name)->name.startsWith(".deleted-"));if(pending==null||pending.length==0)return;
+            try(Store db=new Store(context)){
+                for(File trash:pending){String id=trash.getName().substring(9);if(!id.matches("[a-fA-F0-9-]{36}"))continue;
+                    if(db.hasPurchase(id)){
+                        File original=new File(root,id);if(!original.exists()&&!trash.renameTo(original))android.util.Log.w("ReceiptFiles","Bonfoto’s konden nog niet worden hersteld");
+                    }else{clearMatchingDraft(id);if(!deleteTree(trash))android.util.Log.w("ReceiptFiles","Bonfoto’s konden nog niet worden opgeruimd");}
+                }
+            }
+        }
+    }
+    private void validateReceiptId(String id){if(id==null||!id.matches("[a-fA-F0-9-]{36}"))throw new IllegalArgumentException("Ongeldige bon");}
+    private boolean deleteTree(File file){
+        try{
+        if(!file.exists())return true;
+        File expected=new File(file.getParentFile().getCanonicalFile(),file.getName());
+        // Delete a link itself, never follow it outside this receipt's folder.
+        if(!expected.equals(file.getCanonicalFile()))return file.delete();
+        boolean complete=true;
+        if(file.isDirectory()){File[] children=file.listFiles();if(children==null)return false;for(File child:children)complete=deleteTree(child)&&complete;}
+        return file.delete()&&complete;
+        }catch(IOException e){android.util.Log.w("ReceiptFiles","Bonfoto’s konden nog niet worden opgeruimd",e);return false;}
+    }
+    void clear(){synchronized(DRAFT_LOCK){active().delete();}}
     void discard(ReceiptDraft d){clear();File directory=new File(root,d.id);if(d.id.matches("[a-fA-F0-9-]{36}")){File[] all=directory.listFiles();if(all!=null)for(File f:all)if(f.isFile())f.delete();directory.delete();}}
 
     private void write(AtomicFile target,String s)throws Exception {
@@ -101,4 +150,5 @@ final class ReceiptFiles {
     static String fingerprint(String raw)throws Exception{return hex(MessageDigest.getInstance("SHA-256").digest(ReceiptParser.normalized(raw).getBytes("UTF-8")));}
     private static String hex(byte[] a){StringBuilder s=new StringBuilder();for(byte b:a)s.append(String.format(Locale.ROOT,"%02x",b&255));return s.toString();}
 }
+
 
