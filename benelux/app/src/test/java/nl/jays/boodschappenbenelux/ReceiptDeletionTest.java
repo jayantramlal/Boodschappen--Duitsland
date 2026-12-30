@@ -22,7 +22,7 @@ public class ReceiptDeletionTest {
  @After public void close(){db.close();}
  ReceiptDraft saved(String name,int cents)throws Exception{
   ReceiptDraft d=new ReceiptDraft();d.shop="Lidl";d.date="30-10-2026";d.totalText=String.format(java.util.Locale.ROOT,"%.2f",cents/100.0);ReceiptParser.Line l=new ReceiptParser.Line(name,cents);d.lines.add(l);ReceiptDraft.Page p=new ReceiptDraft.Page();p.file=java.util.UUID.randomUUID()+".jpg";p.done=true;d.pages.add(p);
-  try(FileOutputStream out=new FileOutputStream(files.page(d,p))){out.write(new byte[]{1,2,3});}files.archive(d);db.savePurchase(d,d.id);return d;
+  files.folder(d);try(FileOutputStream out=new FileOutputStream(files.page(d,p))){out.write(new byte[]{1,2,3});}files.archive(d);db.savePurchase(d,d.id);return d;
  }
  int count(String table){try(Cursor c=db.getReadableDatabase().rawQuery("SELECT COUNT(*) FROM "+table,null)){c.moveToFirst();return c.getInt(0);}}
  File folder(String id){return new File(new File(app.getFilesDir(),"receipts"),id);}
@@ -60,11 +60,11 @@ public class ReceiptDeletionTest {
  }
  @Test public void cancelledUiDeleteKeepsReceipt()throws Exception{
   ReceiptDraft d=saved("Broccoli",64);ActivityController<ReceiptActivity> review=Robolectric.buildActivity(ReceiptActivity.class,new android.content.Intent(app,ReceiptActivity.class).putExtra("purchaseId",d.id)).setup();
-  try{review.get().findViewById(android.R.id.content).findViewWithTag("deleteSavedReceipt").performClick();AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();assertEquals("Bon verwijderen?",Shadows.shadowOf(confirm).getTitle().toString());confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();assertTrue(db.hasPurchase(d.id));assertTrue(folder(d.id).exists());assertFalse(review.get().isFinishing());}finally{review.pause().stop().destroy();}
+  try{review.get().findViewById(android.R.id.content).findViewWithTag("deleteSavedReceipt").performClick();AlertDialog confirm=ShadowAlertDialog.getLatestAlertDialog();assertEquals("Bon verwijderen?",Shadows.shadowOf(confirm).getTitle().toString());confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertTrue(db.hasPurchase(d.id));assertTrue(folder(d.id).exists());assertFalse(review.get().isFinishing());}finally{review.pause().stop().destroy();}
  }
  @Test public void confirmedDeleteRefreshesBothOverviews()throws Exception{
   ReceiptDraft d=saved("Broccoli",64);ActivityController<MainActivity> home=Robolectric.buildActivity(MainActivity.class).setup();home.pause().stop();ActivityController<ReceiptActivity> review=Robolectric.buildActivity(ReceiptActivity.class,new android.content.Intent(app,ReceiptActivity.class).putExtra("purchaseId",d.id)).setup();
-  try{review.get().findViewById(android.R.id.content).findViewWithTag("deleteSavedReceipt").performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertTrue(review.get().isFinishing());home.restart().start().resume().visible();for(String tab:new String[]{"Producten","Vergelijken","Bonnen"}){home.get().findViewById(android.R.id.content).findViewWithTag("nav:"+tab).performClick();assertFalse(hasText(home.get().findViewById(android.R.id.content),"Broccoli"));assertFalse(hasText(home.get().findViewById(android.R.id.content),"Lidl"));}assertFalse(db.hasPurchase(d.id));}
+  try{review.get().findViewById(android.R.id.content).findViewWithTag("deleteSavedReceipt").performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertTrue(review.get().isFinishing());home.restart().start().resume().visible();for(String tab:new String[]{"Producten","Vergelijken","Bonnen"}){home.get().findViewById(android.R.id.content).findViewWithTag("nav:"+tab).performClick();assertFalse(hasText(home.get().findViewById(android.R.id.content),"Broccoli"));assertFalse(hasText(home.get().findViewById(android.R.id.content),"Lidl"));}assertFalse(db.hasPurchase(d.id));}
   finally{review.pause().stop().destroy();home.pause().stop().destroy();}
  }
  @Test public void lateRecognitionCannotBringDeletedReceiptBack()throws Exception{
@@ -72,11 +72,14 @@ public class ReceiptDeletionTest {
  }
  @Test public void galleryDeleteWorksEvenWhenArchivedReceiptCannotBeOpened()throws Exception{
   ReceiptDraft d=saved("Broccoli",64);assertTrue(new File(folder(d.id),"receipt.json").delete());ActivityController<MainActivity> home=Robolectric.buildActivity(MainActivity.class).setup();
-  try{home.get().findViewById(android.R.id.content).findViewWithTag("nav:Bonnen").performClick();home.get().findViewById(android.R.id.content).findViewWithTag("deleteReceipt:"+d.id).performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertFalse(db.hasPurchase(d.id));assertFalse(folder(d.id).exists());assertNull(home.get().findViewById(android.R.id.content).findViewWithTag("deleteReceipt:"+d.id));}
+  try{home.get().findViewById(android.R.id.content).findViewWithTag("nav:Bonnen").performClick();home.get().findViewById(android.R.id.content).findViewWithTag("deleteReceipt:"+d.id).performClick();ShadowAlertDialog.getLatestAlertDialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();assertFalse(db.hasPurchase(d.id));assertFalse(folder(d.id).exists());assertNull(home.get().findViewById(android.R.id.content).findViewWithTag("deleteReceipt:"+d.id));}
   finally{home.pause().stop().destroy();}
  }
  @Test public void deleteStillWorksIfAllPhotoFilesAreAlreadyMissing()throws Exception{
   ReceiptDraft d=saved("Broccoli",64);assertTrue(files.page(d,d.pages.get(0)).delete());assertTrue(new File(folder(d.id),"receipt.json").delete());assertTrue(folder(d.id).delete());assertTrue(files.deleteSavedPurchase(d.id));assertFalse(db.hasPurchase(d.id));assertTrue(new CatalogRepository(db).products("","").isEmpty());
+ }
+ @Test public void delayedPhotoReadDoesNotRecreateDeletedReceiptFolder()throws Exception{
+  ReceiptDraft d=saved("Broccoli",64);files.deleteSavedPurchase(d.id);assertFalse(files.page(d,d.pages.get(0)).exists());assertFalse(folder(d.id).exists());
  }
  boolean hasText(View root,String text){if(root instanceof TextView&&((TextView)root).getText().toString().equals(text))return true;if(root instanceof ViewGroup){ViewGroup group=(ViewGroup)root;for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),text))return true;}return false;}
 }

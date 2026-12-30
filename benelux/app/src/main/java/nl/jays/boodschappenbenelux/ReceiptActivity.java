@@ -168,7 +168,7 @@ public class ReceiptActivity extends Activity {
             .setNegativeButton("Annuleren",null).setPositiveButton("Verwijderen",(dialog,which)->{
                 if(busy)return;busy=true;
                 try{boolean removed=files.deleteSavedPurchase(draft.id);setResult(RESULT_OK);toast(removed?"Bon verwijderd":"Deze bon was al verwijderd");finish();}
-                catch(Exception e){busy=false;render();new AlertDialog.Builder(this).setTitle("Verwijderen niet gelukt").setMessage("De bon kon niet worden verwijderd. Probeer het opnieuw.").setPositiveButton("Sluiten",null).show();}
+                catch(Exception e){android.util.Log.w("ReceiptActivity","Bon verwijderen mislukt",e);busy=false;render();new AlertDialog.Builder(this).setTitle("Verwijderen niet gelukt").setMessage("De bon kon niet worden verwijderd. Probeer het opnieuw.").setPositiveButton("Sluiten",null).show();}
             }).show();
     }
     private void recognizeSavedPurchase(){

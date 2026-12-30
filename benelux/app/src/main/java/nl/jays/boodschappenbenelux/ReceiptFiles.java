@@ -19,7 +19,7 @@ final class ReceiptFiles {
     String automaticCheckMessage(){return automaticCheckMessage;}
     ReceiptFiles(Context c){context=c;root=new File(c.getFilesDir(),"receipts");if(!root.isDirectory()&&!root.mkdirs())throw new IllegalStateException("Geen opslagruimte");}
     File folder(ReceiptDraft d){File f=new File(root,d.id);if(!f.isDirectory()&&!f.mkdirs())throw new IllegalStateException("Geen opslagruimte");return f;}
-    File page(ReceiptDraft d,ReceiptDraft.Page p){return new File(folder(d),p.file);}
+    File page(ReceiptDraft d,ReceiptDraft.Page p){return new File(new File(root,d.id),p.file);}
     private AtomicFile active(){return new AtomicFile(new File(root,"draft.json"));}
     ReceiptDraft load() throws Exception {synchronized(DRAFT_LOCK){if(!active().getBaseFile().exists()&&!new File(root,"draft.json.bak").exists())return null;return ReceiptDraft.from(new JSONObject(new String(active().readFully(),"UTF-8")));}}
     void save(ReceiptDraft d) throws Exception {synchronized(DRAFT_LOCK){write(active(),d.json().toString());}}
@@ -132,7 +132,7 @@ final class ReceiptFiles {
             if(!m.isIdentity()){Bitmap rotated=Bitmap.createBitmap(b,0,0,b.getWidth(),b.getHeight(),m,true);if(rotated!=b){b.recycle();b=rotated;}}
             int longest=Math.max(b.getWidth(),b.getHeight());if(longest>2600){double scale=2600.0/longest;Bitmap scaled=Bitmap.createScaledBitmap(b,Math.max(1,(int)(b.getWidth()*scale)),Math.max(1,(int)(b.getHeight()*scale)),true);if(scaled!=b){b.recycle();b=scaled;}}
             ReceiptDraft.Page p=new ReceiptDraft.Page();p.file=UUID.randomUUID()+".jpg";p.qualityWarning=qualityWarning(b);
-            File f=page(d,p);AtomicFile atomic=new AtomicFile(f);FileOutputStream out=null;
+            File f=new File(folder(d),p.file);AtomicFile atomic=new AtomicFile(f);FileOutputStream out=null;
             try{out=atomic.startWrite();if(!b.compress(Bitmap.CompressFormat.JPEG,88,out))throw new IOException("Foto opslaan mislukt");atomic.finishWrite(out);}catch(Exception e){if(out!=null)atomic.failWrite(out);throw e;}
             try(InputStream in=new FileInputStream(f)){MessageDigest md=MessageDigest.getInstance("SHA-256");byte[] bytes=new byte[8192];int n;while((n=in.read(bytes))!=-1)md.update(bytes,0,n);p.hash=hex(md.digest());}
             for(ReceiptDraft.Page old:d.pages)if(old.hash.equals(p.hash)){f.delete();return null;}
