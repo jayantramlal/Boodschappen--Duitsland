@@ -1,0 +1,23 @@
+name: ZIP-download voor APK 2.0.2
+on:
+  push:
+    branches: [editie-2]
+    paths: ['.github/workflows/apk-zip-download.yml']
+jobs:
+  zip-download:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - name: Dezelfde geteste APK ophalen en verpakken
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh release download v2.0.2-download --repo jayantramlal/Boodschappen--Duitsland --pattern Boodschappen-Duitsland-2.0.2.apk
+          echo '2f3a9849e4912d9676d71e88c51c0656dd85b1de97ba16268f9e30feb050d1dd  Boodschappen-Duitsland-2.0.2.apk' | sha256sum --check
+          zip -9 Boodschappen-Duitsland-2.0.2.zip Boodschappen-Duitsland-2.0.2.apk
+          unzip -t Boodschappen-Duitsland-2.0.2.zip
+          gh release upload v2.0.2-download Boodschappen-Duitsland-2.0.2.zip --repo jayantramlal/Boodschappen--Duitsland

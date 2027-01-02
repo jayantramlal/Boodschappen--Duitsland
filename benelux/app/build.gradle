@@ -9,8 +9,8 @@ android {
         applicationId 'nl.jays.boodschappenbenelux'
         minSdk 23
         targetSdk 35
-        versionCode 9
-        versionName '1.0.8'
+        versionCode 20
+        versionName '2.0.10'
     }
     signingConfigs {
         release {
@@ -20,7 +20,14 @@ android {
             keyPassword signing.getProperty('RELEASE_KEY_PASSWORD', '')
         }
     }
-    testOptions { unitTests.includeAndroidResources = true }
+    testOptions {
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            systemProperty 'robolectric.dependency.repo.url', 'https://maven-central.storage-download.googleapis.com/maven2'
+            systemProperty 'robolectric.dependency.repo.id', 'central-google-mirror'
+            testLogging { exceptionFormat 'full' }
+        }
+    }
     buildTypes {
         release {
             minifyEnabled false
@@ -40,4 +47,6 @@ dependencies {
     implementation 'com.google.android.gms:play-services-code-scanner:16.1.0'
     implementation 'com.google.mlkit:text-recognition:16.0.1'
 }
+
+
 
